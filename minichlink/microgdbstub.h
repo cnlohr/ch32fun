@@ -348,13 +348,16 @@ void HandleGDBPacket( void * dev, char * data, int len )
 	case 'k':
 		RVHandleKillRequest( dev ); // no reply.
 		break;
-	case 'P': // Set register
+	case 'P': // Set register: P<regno>=<value as bytes in target (little-endian) order>
 	{
 		uint32_t reg, value;
+		uint8_t b[4];
 		if( ReadHex( &data, -1, &reg ) < 0 ) goto err;
-		if( *(data++) != ',' ) goto err;
-		if( ReadHex( &data, -1, &value ) < 0 ) goto err;
-		RVWriteCPURegister( dev, reg, value );
+		if( *(data++) != '=' ) goto err;
+		if( DecodeHexToBytes( data, 8, b, 4 ) < 0 ) goto err;
+		value = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+		if( RVWriteCPURegister( dev, reg, value ) ) goto err;
+		SendReplyFull( "OK" );
 		break;
 	}
 	case 'Z': // set
