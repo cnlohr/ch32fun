@@ -414,7 +414,7 @@ gdbserver :
 	-$(MINICHLINK)/minichlink -baG
 
 gdbclient :
-	gdb-multiarch $(TARGET).elf -ex "target remote :3333"
+	gdb-multiarch $(TARGET).elf -ex "set osabi none" -ex "target remote :3333"
 
 clangd :
 	$(MAKE) clean
