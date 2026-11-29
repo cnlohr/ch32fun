@@ -931,19 +931,19 @@ RV_STATIC_INLINE void funPinMode(u32 pin, GPIOModeTypeDef mode)
 {
 	switch(mode) {
 	case GPIO_ModeIN_Floating:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     &= ~(1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeIN_PU:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     |=  (1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeIN_PD:
+		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) |=  (1<<(pin & ~PB));
 		*(&R32_PA_PU + OFFSET_FOR_GPIOB(pin))     &= ~(1<<(pin & ~PB));
-		*(&R32_PA_DIR + OFFSET_FOR_GPIOB(pin))    &= ~(1<<(pin & ~PB));
 		break;
 	case GPIO_ModeOut_PP_5mA:
 		*(&R32_PA_PD_DRV + OFFSET_FOR_GPIOB(pin)) &= ~(1<<(pin & ~PB));
