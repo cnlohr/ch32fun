@@ -810,7 +810,7 @@ int iSLERRSSI() {
 
 __HIGH_CODE
 int iSLERCRCOK() {
-#if defined(CH570_CH572) || defined(CH584_CH585) || defined(CH591_CH592)
+#if defined(CH570_CH572) || defined(CH584_CH585) || defined(CH591_CH592) || defined(CH32V208)
 	uint8_t *tx_buf = (uint8_t*)LLE_BUF;
 	int len = tx_buf[1];
 	return (int8_t)!(tx_buf[len + 5] & 0x10);
