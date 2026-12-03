@@ -114,8 +114,8 @@ int main( void )
 
 	const uint32_t ticks_per_ms = ( FUNCONF_SYSTEM_CORE_CLOCK / 1000 );
 	const uint32_t ticks_per_poll = ( FUNCONF_SYSTEM_CORE_CLOCK / 10 );
-	uint32_t tick_time = 0;
-	uint32_t poll_time = 0;
+	uint32_t tick_time = SysTick->CNT;
+	uint32_t poll_time = SysTick->CNT;
 
 	while ( 1 )
 	{
