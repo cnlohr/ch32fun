@@ -40,7 +40,7 @@ else
 		endif
 
 		LDFLAGS := -lpthread -framework CoreFoundation -framework IOKit -framework Security $(LIBUSB_LIBS)
-		CFLAGS := $(ARCHFLAG) -O0 -Wall -Wno-asm-operand-widths -Wno-deprecated-declarations -Wno-deprecated-non-prototype -Wno-unused-function -D__MACOSX__ -DMINICHLINK -DCH32V003 -I. $(LIBUSB_INCS)
+		CFLAGS := $(ARCHFLAG) -O0 -Wall -Wno-asm-operand-widths -Wno-deprecated-declarations -Wno-unused-function -D__MACOSX__ -DMINICHLINK -DCH32V003 -I. $(LIBUSB_INCS)
 	endif
 	ifeq ($(OS_NAME),netbsd)
 		# use pkgsrc/comms/libhidapi

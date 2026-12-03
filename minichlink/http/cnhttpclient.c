@@ -396,8 +396,9 @@ int CNHTTPClientWSRecv( struct cnhttpclientresponse * conn, char * data, int len
 
 	do
 	{
+		int ret = 0;
 client_read:
-		int ret = CNSSLRead( conn->underlying_connection, buff + buffoffset, buffsize - buffoffset );
+		ret = CNSSLRead( conn->underlying_connection, buff + buffoffset, buffsize - buffoffset );
 		if( ret <= 0 )
 		{
 			CNSSLClose( conn->underlying_connection );
