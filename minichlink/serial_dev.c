@@ -1,9 +1,5 @@
 #include "serial_dev.h"
 
-#ifdef IS_WINDOWS
-DCB dcbSerialParams;
-#endif
-
 int serial_dev_create(serial_dev_t *dev, const char* port, unsigned baud) {
 	if (!dev) 
 		return -1;
@@ -41,11 +37,13 @@ int serial_dev_open(serial_dev_t *dev) {
 		// Error while opening the device
 		return -1;
 	}
+	DCB dcbSerialParams;
 	dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
 	if (!GetCommState(dev->handle, &dcbSerialParams)) {
 		return -1;
 	}
 	// set baud and 8N1 serial formatting
+	dcbSerialParams.fBinary = TRUE;
 	dcbSerialParams.BaudRate = dev->baud;
 	dcbSerialParams.ByteSize = 8;
 	dcbSerialParams.StopBits = ONESTOPBIT;
@@ -111,9 +109,14 @@ int serial_dev_write(serial_dev_t *dev, const void* data, size_t len) {
 }
 
 int serial_dev_read(serial_dev_t *dev, void* data, size_t len) {
+	if (!len) return 0;
 #ifdef IS_WINDOWS
 	DWORD dwBytesRead = 0;
 	if (!ReadFile(dev->handle, data, len, &dwBytesRead, NULL)) {
+		DWORD le = GetLastError();
+		DWORD errs = 0; COMSTAT st;
+		ClearCommError(dev->handle, &errs, &st);
+		fprintf(stderr, "read failed: GetLastError=%lu commerr=0x%lx\n", le, errs);
 		return -1;
 	}
 	return (int) dwBytesRead;
@@ -140,7 +143,13 @@ int serial_dev_do_dtr_reset(serial_dev_t *dev) {
 	if(EscapeCommFunction(dev->handle, SETDTR) == 0) {
 		return -1;
 	}
+	if(EscapeCommFunction(dev->handle, SETRTS) == 0) {
+		return -1;
+	}
 	if(EscapeCommFunction(dev->handle, CLRDTR) == 0) {
+		return -1;
+	}
+	if(EscapeCommFunction(dev->handle, CLRRTS) == 0) {
 		return -1;
 	}
 #else
@@ -199,6 +208,11 @@ int serial_dev_set_baud(serial_dev_t *dev, uint32_t baud) {
 	if (!dev) return -1;
 	dev->baud = baud;
 #ifdef IS_WINDOWS
+	DCB dcbSerialParams = {0};
+	dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
+	if (!GetCommState(dev->handle, &dcbSerialParams)) {
+		return -1;
+	}
 	dcbSerialParams.BaudRate = dev->baud;
 	if (!SetCommState(dev->handle, &dcbSerialParams)) {
 		return -1;

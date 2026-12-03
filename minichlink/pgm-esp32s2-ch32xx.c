@@ -3,8 +3,8 @@
 #include "minichlink.h"
 #include "ch5xx.h"
 #include "chips.h"
-#include "ssl/cnsslclient.h"
-#include "ssl/cnhttpclient.h"
+#include "http/cnsslclient.h"
+#include "http/cnhttpclient.h"
 #include "serial_dev.h"
 
 #define CURRENT_VERSION 540
@@ -1881,11 +1881,16 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			serial_dev_read( eps->serial, &init_byte, 1);
 			if( init_byte < 7 ) eps->programmer_type = init_byte;
 			else eps->programmer_type = 0;
-#if !defined(WINDOWS) && !defined(WIN32) && !defined(_WIN32)
+
 			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32 )
 			{
+#if !defined(__APPLE__)
 				fprintf( stderr, "Switching to 500000 baud\n");
-				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30}; 
+				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30};
+#else
+				fprintf( stderr, "Switching to 460800 baud\n");
+				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x34, 0x36, 0x30, 0x38, 0x30, 0x30};
+#endif
 				serial_dev_write( eps->serial, cmd, sizeof(cmd) );
 				serial_dev_read( eps->serial, &init_byte, 1);
 				if( init_byte != '?' )
@@ -1895,18 +1900,18 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 				else
 				{
 					serial_dev_write( eps->serial, "!", 1 );
-
+#if !defined(__APPLE__)
 					if( serial_dev_set_baud( eps->serial, 500000 ) )
+#else
+					if( serial_dev_set_baud( eps->serial, 460800 ) )
+#endif
 					{
 						fprintf( stderr, "Failed to switch to a higher baud rate\n" );
 						return 0;
 					}
 				}
-
 				serial_dev_flush_rx( eps->serial );
 			}
-#endif
-
 		}
 		else
 		{
