@@ -1,8 +1,8 @@
 #include "ch32fun.h"
 #include <stdio.h>
 
-#define SFHIP_WARN( x... ) //printf( x )
-#define INFO( x... ) //printf( x )
+#define SFHIP_WARN( x... ) printf( x )
+#define INFO( x... ) printf( x )
 
 #define SFHIP_IMPLEMENTATION
 #define HIP_PHY_HEADER_LENGTH_BYTES 0
