@@ -5,18 +5,24 @@
 #include "winsock2.h"
 #include <string.h>
 #define MSG_NOSIGNAL 0
+#define NO_SSL 1
 #else
-#include <openssl/bio.h>
-#include <openssl/ssl.h>
-#include <openssl/err.h>
+#define NO_SSL 1
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
-
 #include <netdb.h>
 #endif
+
+#if !defined(NO_SSL) || !NO_SSL
+#include <openssl/bio.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#endif
+
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <string.h>
 #include "cnsslclient.h"
@@ -25,7 +31,7 @@ static uint8_t did_ssl_init;
 
 struct cnsslinternal
 {
-#if !defined(WINDOWS) && !defined( WIN32 ) && !defined( WIN64 )
+#if !defined(NO_SSL) || !NO_SSL
 	SSL_CTX * ctx;
 	SSL     * c;
 #else
@@ -74,10 +80,14 @@ cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
 
 	struct cnsslinternal * intl = malloc( sizeof( struct cnsslinternal ) );
 
-#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
+#if defined(NO_SSL) && NO_SSL
 	if( encrypt )
 	{
+#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 		fprintf( stderr, "ERROR: SSL Not currently supported in Win32\n" );
+#else
+    fprintf( stderr, "ERROR: compiled without SSL suport\n" );
+#endif
 		return 0;
 	}
 #else
@@ -124,8 +134,12 @@ void CNSSLClose( cnsslclient c )
 {
 	struct cnsslinternal * intl = c;
 
+#if defined(NO_SSL) && NO_SSL
 #if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 	closesocket( intl->sock );
+#else
+  close( intl->sock );
+#endif
 #else
 	if( intl->c )   SSL_shutdown(intl->c);
 	close( intl->sock );
@@ -138,7 +152,7 @@ void CNSSLClose( cnsslclient c )
 int CNSSLWrite( cnsslclient c, const void * data, int length )
 {
 	struct cnsslinternal * intl = c;
-#if !defined(WINDOWS) && !defined( WIN32 ) && !defined( WIN64 )
+#if !defined(NO_SSL) || !NO_SSL
 	if( intl->c )
 	{
 		return SSL_write(intl->c, data, length);
@@ -153,7 +167,7 @@ int CNSSLWrite( cnsslclient c, const void * data, int length )
 int CNSSLRead( cnsslclient c, void * data, int maxlen )
 {
 	struct cnsslinternal * intl = c;
-#if !defined(WINDOWS) && !defined( WIN32 ) && !defined( WIN64 )
+#if !defined(NO_SSL) || !NO_SSL
 	if( intl->c )
 	{
 		return SSL_read(intl->c, data, maxlen);
@@ -167,7 +181,7 @@ int CNSSLRead( cnsslclient c, void * data, int maxlen )
 
 void CNSSLShutdown()
 {
-#if !defined(WINDOWS) && !defined( WIN32 ) && !defined( WIN64 )
+#if !defined(NO_SSL) || !NO_SSL
 	if( did_ssl_init )
 	{
 		ERR_free_strings();
