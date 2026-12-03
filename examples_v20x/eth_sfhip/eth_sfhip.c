@@ -1,7 +1,9 @@
 #include "ch32fun.h"
 #include <stdio.h>
 
-#define SFHIP_WARN( x... ) printf( x )
+#define SFHIP_WARN( x... ) //printf( x )
+#define INFO( x... ) //printf( x )
+
 #define SFHIP_IMPLEMENTATION
 #define HIP_PHY_HEADER_LENGTH_BYTES 0
 #define SFHIP_TCP_SOCKETS 16
@@ -43,14 +45,14 @@ int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 void sfhip_got_dhcp_lease( sfhip *hip, sfhip_address addr )
 {
 	uint32_t ip = HIPNTOHL( addr );
-	printf( "\nGot IP: %lu.%lu.%lu.%lu\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
-	printf( "HTTP server ready at http://%lu.%lu.%lu.%lu/\n\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF,
+	INFO( "\nGot IP: %lu.%lu.%lu.%lu\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
+	INFO( "HTTP server ready at http://%lu.%lu.%lu.%lu/\n\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF,
 		( ip >> 8 ) & 0xFF, ip & 0xFF );
 }
 
 static void link_status_callback( bool link_up )
 {
-	printf( "Link %s\n", link_up ? "UP" : "DOWN" );
+	INFO( "Link %s\n", link_up ? "UP" : "DOWN" );
 }
 
 // called by sfhip when a new TCP connection arrives
@@ -72,7 +74,7 @@ sfhip_length_or_tcp_code sfhip_tcp_event(
 		int response_len = sizeof( http_response ) - 1; // -1 to exclude null term
 		if ( response_len > max_out_payload ) response_len = max_out_payload;
 		memcpy( ip_payload, http_response, response_len );
-		// printf( "." ); // debug: dot per request
+		// INFO( "." ); // debug: dot per request
 		return response_len;
 	}
 
@@ -91,7 +93,7 @@ void sfhip_tcp_socket_closed( sfhip *hip, int sockno )
 int main( void )
 {
 	SystemInit();
-	printf( "CH32V208 ETH10M test with sfhip (DHCP)\n" );
+	INFO( "CH32V208 ETH10M test with sfhip (DHCP)\n" );
 
 	eth_config_t cfg = { .mac_addr = NULL,
 		.rx_callback = NULL,
@@ -102,18 +104,18 @@ int main( void )
 
 	if ( eth_init( &cfg ) != 0 )
 	{
-		printf( "ERROR: eth_init failed\n" );
+		INFO( "ERROR: eth_init failed\n" );
 		while ( 1 );
 	}
 
 	eth_get_mac_address( (uint8_t *)&hip.self_mac );
-	printf( "MAC: %02X:%02X:%02X:%02X:%02X:%02X\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
+	INFO( "MAC: %02X:%02X:%02X:%02X:%02X:%02X\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
 		hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
 
 	const uint32_t ticks_per_ms = ( FUNCONF_SYSTEM_CORE_CLOCK / 1000 );
-	const uint32_t poll_interval_ms = 100;
-	uint64_t last_tick_ms = SysTick->CNT / ticks_per_ms;
-	uint64_t last_poll_ms = last_tick_ms;
+	const uint32_t ticks_per_poll = ( FUNCONF_SYSTEM_CORE_CLOCK / 10 );
+	uint32_t tick_time = 0;
+	uint32_t poll_time = 0;
 
 	while ( 1 )
 	{
@@ -133,19 +135,19 @@ int main( void )
 			eth_release_rx_packet();
 		}
 
-		uint64_t now_ms = SysTick->CNT / ticks_per_ms;
+		uint32_t now = SysTick->CNT;
 
-		if ( now_ms > last_tick_ms )
+		if ( TimeElapsed32( now, tick_time ) > 0 )
 		{
-			sfhip_tick( &hip, &scratch, now_ms - last_tick_ms );
-			last_tick_ms = now_ms;
+			sfhip_tick( &hip, &scratch, 1 );
+			tick_time = now + ticks_per_ms;
 		}
 
 		// poll PHY for link status changes
-		if ( ( now_ms - last_poll_ms ) >= poll_interval_ms )
+		if ( TimeElapsed32( now, poll_time ) > 0 )
 		{
 			eth_poll_link();
-			last_poll_ms = now_ms;
+			poll_time = now + ticks_per_poll;
 		}
 	}
 }
