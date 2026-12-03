@@ -1,5 +1,9 @@
 #include "serial_dev.h"
 
+#ifdef IS_WINDOWS
+DCB dcbSerialParams;
+#endif
+
 int serial_dev_create(serial_dev_t *dev, const char* port, unsigned baud) {
 	if (!dev) 
 		return -1;
@@ -37,7 +41,6 @@ int serial_dev_open(serial_dev_t *dev) {
 		// Error while opening the device
 		return -1;
 	}
-	DCB dcbSerialParams;
 	dcbSerialParams.DCBlength = sizeof(dcbSerialParams);
 	if (!GetCommState(dev->handle, &dcbSerialParams)) {
 		return -1;
@@ -188,6 +191,31 @@ int serial_dev_close(serial_dev_t *dev) {
 		return ret;
 	}
 	dev->fd = -1;
+#endif
+	return 0;
+}
+
+int serial_dev_set_baud(serial_dev_t *dev, uint32_t baud) {
+	if (!dev) return -1;
+	dev->baud = baud;
+#ifdef IS_WINDOWS
+	dcbSerialParams.BaudRate = dev->baud;
+	if (!SetCommState(dev->handle, &dcbSerialParams)) {
+		return -1;
+	}
+#else
+	struct termios attr;
+	if (tcgetattr(dev->fd, &attr) == -1) {
+		perror("tcgetattr");
+		return -1;
+	}
+
+		cfsetspeed(&attr, dev->baud);
+
+	if (tcsetattr(dev->fd, TCSANOW, &attr) == -1) {
+		perror("tcsetattr");
+		return -1;
+	}
 #endif
 	return 0;
 }

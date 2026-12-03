@@ -72,6 +72,7 @@ struct ESP32ProgrammerStruct
 	serial_dev_t * serial;
 };
 
+int DefaultDelayUS( void * dev, int us );
 int ESPFlushLLCommands( void * dev );
 
 static inline int SRemain( struct ESP32ProgrammerStruct * e )
@@ -383,7 +384,7 @@ int ESPFlushLLCommands( void * dev )
 		}
 		printf("\n" );
 #endif
-		retry_ws:
+retry_ws:
 		r = CNHTTPClientWSSend( eps->httpresp, (const char*)eps->commandbuffer, eps->commandplace, 2 );
 		eps->commandplace = 1;
 
@@ -394,8 +395,8 @@ int ESPFlushLLCommands( void * dev )
 		}
 
 		r = CNHTTPClientWSRecv( eps->httpresp, (char*)eps->replybuffer, eps->replybuffersize );
-
 		if( eps->replybuffer[0] == 0xff ) goto retry_ws;
+
 		if( r < 0 )
 		{
 			fprintf( stderr, "Error: Got error %d when receiving data from websocket.\n", r );
@@ -424,7 +425,7 @@ int ESPFlushLLCommands( void * dev )
 #if DETAILED_DEBUG
 		int i;
 		printf( "CHAL: %d", eps->commandplace );
-		for( i = 0; i < len; i++ )
+		for( i = 0; i < len+1; i++ )
 		{
 			if( ( i & 0xff ) == 0 ) printf( "\n" );
 			printf( "%02x ", eps->commandbuffer[i] );
@@ -443,10 +444,9 @@ int ESPFlushLLCommands( void * dev )
 		len = eps->replybuffer[0];
 		if( !len && eps->replysize && serial_retries-- ) 
 		{
-			fprintf(stderr, "retry_serial_read\n");
+			// fprintf(stderr, "len = %u, replysize = %u retry_serial_read\n", len, eps->replysize);
 			goto retry_serial_read;
 		}
-		// fprintf(stderr, "len = %d\n", len);
 		r = serial_dev_read( eps->serial, eps->replybuffer+1, len);
 		if( r == -1 )
 		{
@@ -533,7 +533,7 @@ int ESPWriteWord( void * dev, uint32_t address_to_write, uint32_t data )
 	return 0;
 }
 
-int DefaultDelayUS( void * dev, int us );
+
 static int ESPDelayUS( void * dev, int microseconds )
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
@@ -568,7 +568,22 @@ static int ESPWaitForDoneOp( void * dev, int ignore )
 int ESPExit( void * dev )
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
-	hid_close( eps->hd );
+	ESPFlushLLCommands( dev );
+	Write2LE( eps, 0xeffe );
+	ESPFlushLLCommands( dev );
+	if( eps->transport == TRANSPORT_USB_HID )
+	{
+		hid_close( eps->hd );
+	}
+	else if( eps->transport == TRANSPORT_SERIAL )
+	{
+		serial_dev_close( eps->serial );
+	}
+	else if( eps->transport == TRANSPORT_WEBSOCKET )
+	{
+		CNHTTPClientCleanup( eps->httpresp );
+		CNSSLShutdown();
+	}
 	free( eps );
 	return 0;
 }
@@ -1786,38 +1801,42 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	}
 	else if( eps->transport == TRANSPORT_WEBSOCKET )
 	{
-		// struct cnhttpclientrequest req;
+		char buff[256];
+		const char *p = strstr(init_hints->serial_port+2, "://");
+		sscanf(p ? p + 3 : init_hints->serial_port+2, "%255[^:/?#]", buff);
+		char * host = malloc(strlen(buff)+9);
+		sprintf(host, "ws://%s/ws", buff);
+		// fprintf(stderr, "%s\n%s\n", init_hints->serial_port+2, host);
+
 		eps->httpreq = malloc( sizeof(struct cnhttpclientrequest) );
 		memset( eps->httpreq, 0, sizeof(struct cnhttpclientrequest) );
-		// eps->httpreq->host = 0;
-		// eps->httpreq->port = 0;
-		eps->httpreq->URL = "ws://192.168.2.160/ws";
-		// eps->httpreq->AddedHeaders = "Authorization: Bot ++++++++++++++++++++-+++++++++++++++++++\r\nUser-Agent: DiscordBot (https://github.com/cnlohr,0)";
-		// eps->httpreq->AuxData = 0;
-		// eps->httpreq->AuxDataLength = 0;
+		eps->httpreq->URL = (const char*)host;
 		eps->httpresp = CNHTTPClientTransact( eps->httpreq );
-		fprintf( stderr, "%d: %d: %s\n", eps->httpresp->code, eps->httpresp->payloadlen, eps->httpresp->payload );
+		// I think I would like to have a custom response from esp32 here with a maximum buffer size
+		// But this requires "CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT" option, that is missing in 5.2.5
+		// https://github.com/espressif/esp-idf/blob/master/components/esp_http_server/include/esp_http_server.h
+		// Since I would still need to rework buffer fillining in this file first, I'll leave it as is
+		// printf( "%d: %d: %s\n", eps->httpresp->code, eps->httpresp->payloadlen, eps->httpresp->payload );
 		if( eps->httpresp->code != 101 )
 		{
+			fprintf(stderr, "Failed to connect to websocket\n");
 			CNHTTPClientCleanup( eps->httpresp );
 			CNSSLShutdown();
 			free( eps->httpreq );
 			free( eps );
 			
 			return 0;
-			//In websocket mode.
-			// const char * cs = "{\"op\": 1,\"d\": 251}";
-			// char buff[8192];
-			// CNHTTPClientWSSend( r, cs, strlen( cs ) );
-			// int rc = CNHTTPClientWSRecv( r, buff, sizeof( buff ));
-			// printf( "%d: %s\n", rc, buff );
 		}
+
+		eps->commandbuffersize = 264;
+		eps->replybuffersize = 264;
 	}
 	else if( eps->transport == TRANSPORT_SERIAL )
 	{
+		const char *	serial_to_open;
 		if (init_hints && init_hints->serial_port != NULL)
 		{
-			const char *	serial_to_open = init_hints->serial_port+2;
+			serial_to_open = init_hints->serial_port+2;
 		}
 		else
 		{
@@ -1838,7 +1857,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			return 0;
 		}
 
-		// Arduino DTR reset.
+		// DTR reset.
 		if( serial_dev_do_dtr_reset(eps->serial) )
 		{
 			fprintf( stderr, "Failed to DTR reset\n" );
@@ -1863,7 +1882,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			if( init_byte < 7 ) eps->programmer_type = init_byte;
 			else eps->programmer_type = 0;
 #if !defined(WINDOWS) && !defined(WIN32) && !defined(_WIN32)
-			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA )
+			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32 )
 			{
 				fprintf( stderr, "Switching to 500000 baud\n");
 				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30}; 

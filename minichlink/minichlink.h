@@ -262,7 +262,11 @@ struct InternalState
 /* could be expanded with more in the future (e.g., PID/VID hints, priorities, ...)*/
 /* not all init functions currently need these hints. */
 typedef struct {
-	const char * serial_port;
+	union {
+		const char * serial_port;
+		const char * pid;
+		const char * address;
+	};
 	const char * specific_programmer;
 	const char * programmer_serial_number; /* NULL or "" = no USB serial filter */
 } init_hints_t;
@@ -273,7 +277,7 @@ extern struct MiniChlinkFunctions MCF;
 // Returns 'dev' on success, else 0.
 void * TryInit_WCHLinkE(const init_hints_t * hints);
 void * TryInit_WCHISP(void);
-void * TryInit_ESP32S2CHFUN(uint32_t id);
+void * TryInit_ESP32S2CHFUN(const init_hints_t * hints);
 void * TryInit_NHCLink042(void);
 void * TryInit_B003Fun(uint32_t id);
 void * TryInit_Ardulink(const init_hints_t*);
