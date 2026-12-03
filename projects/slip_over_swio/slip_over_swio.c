@@ -108,8 +108,8 @@ void handle_debug_input( int numbytes, uint8_t * data )
 		}
 		else if( escape == 1 )
 		{
-			if( c == 0xDC ) p[ppl++] = 0xC0; //END
-			else if( c == 0xDD ) p[ppl++] = 0xDB; //ESC
+			if( c == 0xDC ) { p[ppl++] = 0xC0; escape = 0; } //END
+			else if( c == 0xDD ) { p[ppl++] = 0xDB; escape = 0; } //ESC
 			else escape = 2;
 		}
 		else if( escape == 2 )
