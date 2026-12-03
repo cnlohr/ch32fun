@@ -4,7 +4,7 @@
 #include "ch5xx.h"
 #include "chips.h"
 
-#define CURRENT_VERSION 520
+#define CURRENT_VERSION 540
 
 #define PROGRAMMER_TYPE_UNKNOWN  0
 #define PROGRAMMER_TYPE_ESP32S2  1
@@ -13,6 +13,7 @@
 #define PROGRAMMER_TYPE_ESP32    4
 #define PROGRAMMER_TYPE_SWADGE   5
 
+#define HAS_MCO                  (1 << 12)
 #define HAS_BLE                  (1 << 11)
 #define HAS_WEB_UI               (1 << 10)
 #define HAS_WEBSOCKET            (1 << 9)
@@ -253,54 +254,52 @@ int ESPFlushLLCommands( void * dev )
 	if( eps->commandplace == 1 ) return 0;
 
 	int r;
-	uint8_t descriptor = 0xad;
+	uint8_t descriptor = 0xad; // Default ID, should work on all legacy firmwares
 	int buffer_size = eps->commandbuffersize;
 
-	if( (eps->dev_version >> 8) >= 5 && !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
+	if( (eps->dev_version >> 8) >= 5 )
 	{
-		if( eps->commandplace <= 7 )
+		if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 		{
-			descriptor = 0xaa;
-			buffer_size = 8;
+			if( eps->commandplace <= 7 )
+			{
+				descriptor = 0xaa;
+				buffer_size = 8;
+			}
+			else if ( eps->commandplace <= 63 )
+			{
+				descriptor = 0xab;
+				buffer_size = 64;
+			}
+			else if ( eps->commandplace <= 78 )
+			{
+				descriptor = 0xad;
+				buffer_size = 79;
+			}
+			else if ( eps->commandplace <= 127 )
+			{
+				descriptor = 0xac;
+				buffer_size = 128;
+			}
+			else
+			{
+				descriptor = 0xae;
+				buffer_size = 264;
+			}
 		}
-		else if ( eps->commandplace <= 63 )
+		else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 		{
-			descriptor = 0xab;
-			buffer_size = 64;
+			if ( eps->commandplace <= 78 )
+			{
+				descriptor = 0xad;
+				buffer_size = 79;
+			}
+			else
+			{
+				descriptor = 0xae;
+				buffer_size = 264;
+			}
 		}
-		else if ( eps->commandplace <= 78 )
-		{
-			descriptor = 0xad;
-			buffer_size = 79;
-		}
-		else if ( eps->commandplace <= 127 )
-		{
-			descriptor = 0xac;
-			buffer_size = 128;
-		}
-		else
-		{
-			descriptor = 0xae;
-			buffer_size = 264;
-		}
-	}
-	else if( (eps->dev_version >> 8) >= 5 && (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
-	{
-		if ( eps->commandplace <= 78 )
-		{
-			descriptor = 0xad;
-			buffer_size = 79;
-		}
-		else
-		{
-			descriptor = 0xae;
-			buffer_size = 264;
-		}
-	}
-	else if( eps->commandplace <= 78 )
-	{
-		// For when starting up, 0xad is default.
-		buffer_size = 79;
 	}
 
 	eps->commandbuffer[0] = descriptor; // Key report ID
@@ -453,11 +452,17 @@ int ESPBlockWrite64( void * dev, uint32_t address_to_write, const uint8_t * data
 	ESPFlushLLCommands( dev );
 
 retry:
-
-	if( (eps->dev_version >> 8) >= 2 && InternalIsMemoryErased( (struct InternalState*)eps->internal, address_to_write ) )
-		Write2LE( eps, 0x0efe );
+	if( (eps->dev_version >= 0x500) && InternalIsMemoryErased( (struct InternalState*)eps->internal, address_to_write ) )
+	{
+		Write2LE( eps, 0x12fe );
+		Write1( eps, 64 );
+		Write1( eps, 0 );
+	}
 	else
+	{
 		Write2LE( eps, 0x0bfe );
+	}
+
 	Write4LE( eps, address_to_write );
 
 	int i;
@@ -480,7 +485,7 @@ retry:
 
 	if( eps->replybuffer[1] )
 	{
-		fprintf( stderr, "Error: Got code %d from ESP write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
+		fprintf( stderr, "Error: Got code %d from funprog write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
 		if( writeretry < 10 )
 		{
 			writeretry++;
@@ -502,12 +507,16 @@ int ESPVoidHighLevelState( void * dev )
 
 int ESPVendorCommand( void * dev, const char * cmd )
 {
+	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
 	char command[10] = { 0 };
 	char tbuf[10] = { 0 };
 	int fields[10];
 	char c;
 	int i = 0;
 	int f = 0;
+	uint16_t len = (uint16_t)(strlen(cmd) & 0xffff);
+	const char * cmd_orig = cmd;
+
 	while( (c = *cmd++) )
 	{
 		if( c == ':' ) break;
@@ -535,18 +544,22 @@ int ESPVendorCommand( void * dev, const char * cmd )
 		tbuf[i++] = c;
 		tbuf[i] = 0;
 	}
-	printf( "Got Vendor Command \"%s\"\n", command );
 	ESPFlushLLCommands( dev );
 	if( strcasecmp( command, "ECLK" ) == 0 )
 	{
-		printf( "Setting up external clock on pin.\n" );
+		fprintf( stderr, "Got Vendor Command \"ECLK\"\n" );
+		if( !(eps->capabilities & HAS_MCO) )
+		{
+			fprintf(stderr, "This programmer doesn't have MCO function\n" );
+			return -1;
+		}
+		fprintf( stderr, "Setting up external clock on pin.\n" );
 		if( f < 5 )
 		{
 			fprintf( stderr, "Error: Need fields :use_apll:sdm0:sdm1:sdm2:odiv try 1:0:0:8:3 for 24MHz\n" );
-			fprintf( stderr, "Definition:\n\
-	use_apll = Configures APLL = 480 / 4 = 120\n\
-	40 * (SDM2 + SDM1/(2^8) + SDM0/(2^16) + 4) / ( 2 * (ODIV+2) );\n\
-	Datasheet recommends that numerator is between 300 and 500MHz.\n ");
+			fprintf( stderr, "Definition:\nuse_apll = Configures APLL = 480 / 4 = 120\n\
+			                  40 * (SDM2 + SDM1/(2^8) + SDM0/(2^16) + 4) / ( 2 * (ODIV+2) );\n\
+			                  Datasheet recommends that numerator is between 300 and 500MHz.\n" );
 			return -9;
 		}
 		Write2LE( dev, 0x0cfe );
@@ -562,7 +575,16 @@ int ESPVendorCommand( void * dev, const char * cmd )
 	}
 	else
 	{
-		fprintf( stderr, "Error: Unknown vendor command %s\n", command );
+		if( len > eps->commandbuffersize - eps->commandplace - 4 )
+		{
+			fprintf( stderr, "Vendor command is too long\n" );
+			return -1;
+		}
+		fprintf( stderr, "Got Custom Vendor Command: \"%s\"\n", cmd_orig );
+		Write2LE( dev, 0xeefe );
+		Write2LE( dev, len );
+		for( int i = 0; i < len; i++) Write1( dev, cmd_orig[i] );
+		ESPFlushLLCommands( dev );
 	}
 	return 0;
 }
@@ -766,7 +788,13 @@ retry:
 
 		if( eps->replybuffer[1] )
 		{
-			fprintf( stderr, "Error: Got code %d from ESP write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
+			fprintf( stderr, "Error: Got code %d from funprog write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
+			for (int i = 0; i < 256; i++)
+			{
+				fprintf(stderr, "%02x ", data[i + pos]);
+			}
+			fprintf(stderr, "\n");
+			return -1;
 			if( writeretry < 10 )
 			{
 				writeretry++;
@@ -889,7 +917,10 @@ int ESPCH5xxWriteBinaryBlob(void * dev, uint32_t address_to_write, uint32_t blob
 			if (!iss->debugger) write_mode = 1;
 			else write_mode = 0;
 		}
-		
+
+		// Uncomment this if you want to use the non-blob (manaul) operations.
+		//write_mode = 0;
+
 		if (spad) {
 			if (spad + blob_size <= sector_size) {
 				MCF.ReadBinaryBlob(dev, (address_to_write - spad), sector_size, start_pad);
@@ -1282,6 +1313,12 @@ int ESPDetermineChipType( void * dev )
 				iss->target_chip = &ch570;
 				iss->target_chip_id = 0x70 << 24;
 				flash_size_address = 0;
+				if( eps->dev_version <= 0x514 ) // v.5.2
+				{
+					uint32_t options;
+					MCF.ReadWord( dev, 0x40001058, &options );
+					if( (options&0x800000) || (options&0x200000) ) read_protection = 1;
+				}
 				break;
 			case 0x571:
 				iss->target_chip = &ch571;
@@ -1292,6 +1329,12 @@ int ESPDetermineChipType( void * dev )
 				iss->target_chip = &ch572;
 				iss->target_chip_id = 0x72 << 24;
 				flash_size_address = 0;
+				if( eps->dev_version <= 0x514 ) // v.5.2
+				{
+					uint32_t options;
+					MCF.ReadWord( dev, 0x40001058, &options );
+					if( (options&0x800000) || (options&0x200000) ) read_protection = 1;
+				}
 				break;
 			case 0x573:
 				{
@@ -1360,6 +1403,7 @@ int ESPDetermineChipType( void * dev )
 			case ((3 << 12) | 0x2):
 				iss->target_chip = &ch32v002;
 				chip_id_address = 0x1ffff704;
+				flash_size_address = 0;
 				break;
 			case ((3 << 12) | 0x3):
 				iss->target_chip = &ch32v003;
@@ -1367,14 +1411,22 @@ int ESPDetermineChipType( void * dev )
 			case ((3 << 12) | 0x4):
 				iss->target_chip = &ch32v004;
 				chip_id_address = 0x1ffff704;
+				flash_size_address = 0;
+				break;
+			case ((3 << 12) | 0x5):
+				iss->target_chip = &ch32v005;
+				chip_id_address = 0x1ffff704;
+				flash_size_address = 0;
 				break;
 			case ((3 << 12) | 0x6):
 				iss->target_chip = &ch32v006;
 				chip_id_address = 0x1ffff704;
+				flash_size_address = 0;
 				break;
 			case ((3 << 12) | 0x7):
 				iss->target_chip = &ch32v007;
 				chip_id_address = 0x1ffff704;
+				flash_size_address = 0;
 				break;
 			case ((3 << 12) | 0x103):
 				iss->target_chip = &ch32v103;
@@ -1482,10 +1534,54 @@ int ESPDetermineChipType( void * dev )
 
 static int ESPResetInterface( void * dev )
 {
-	Write2LE( dev, 0x0efe ); // Trigger Init.
-	ESPFlushLLCommands( dev );
+	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
+
 	Write2LE( dev, 0x0afe ); // Reset programmer internals
 	ESPFlushLLCommands( dev );
+	Write2LE( dev, 0x0efe ); // Trigger Init.
+	ESPFlushLLCommands( dev );
+	return (int8_t)eps->replybuffer[1];
+}
+
+int ESPSetupInterface( void * dev )
+{
+	if( ESPResetInterface( dev ) ) return -1;
+
+	struct InternalState * iss = (struct InternalState*)(((struct ProgrammerStructBase*)dev)->internal);
+
+	int retries = MINICHLINK_SETUP_MAX_RETRIES;
+
+retry:
+	MCF.WriteReg32( dev, DMSHDWCFGR, 0x5aa50000 | (1<<10) ); // Shadow Config Reg
+	MCF.WriteReg32( dev, DMCFGR, 0x5aa50000 | (1<<10) ); // CFGR (1<<10 == Allow output from slave)
+	MCF.WriteReg32( dev, DMSHDWCFGR, 0x5aa50000 | (1<<10) ); // sometimes doing this just once isn't enough
+	MCF.WriteReg32( dev, DMCFGR, 0x5aa50000 | (1<<10) ); // And this is about as fast as checking, so why not.
+	MCF.WriteReg32( dev, DMCONTROL, 0x80000001 ); // Make the debug module work properly.
+	MCF.WriteReg32( dev, DMCONTROL, 0x80000001 );
+	MCF.WriteReg32( dev, DMCONTROL, 0x80000001 );
+	// Why do we repeat this commands? Because in some cases they can be lost, if debug module is still starting
+	// and it's better to be send these crucial commands twice fot better chance for success.
+
+	// Read back chip status.  This is really basic.
+	uint32_t reg = 0;
+	int r = MCF.ReadReg32( dev, DMSTATUS, &reg );
+	if( r >= 0 )
+	{
+		// Valid R.
+		if( reg == 0x00000000 || reg == 0xffffffff )
+		{
+			fprintf( stderr, "Error: Setup chip failed. Got code %08x\n", reg );
+			if (retries--) goto retry;
+			return -9;
+		}
+	}
+	else
+	{
+		fprintf( stderr, "Error: Could not read dmstatus. r = %d\n", r );
+		return r;
+	}
+
+	iss->statetag = STTAG( "STRT" );
 	return 0;
 }
 
@@ -1513,7 +1609,7 @@ void * TryInit_ESP32S2CHFUN(uint32_t id)
 		// Actually CH570, but close enough to 003.
 		eps->commandbuffersize = 255;
 		eps->replybuffersize = 255;
-		eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
+		eps->programmer_type = PROGRAMMER_TYPE_CH570;
 	}
 	else if( !!( hd = hid_open( 0x303a, 0x4004, 0) ) ||
 	         !!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
@@ -1548,6 +1644,7 @@ void * TryInit_ESP32S2CHFUN(uint32_t id)
 	MCF.VoidHighLevelState = ESPVoidHighLevelState;
 	MCF.VendorCommand = ESPVendorCommand;
 	MCF.ResetInterface = ESPResetInterface;
+	MCF.SetupInterface = ESPSetupInterface;
 
 #if 1
 	// These are optional. Disabling these is a good mechanism to make sure the core functions still work.
@@ -1586,10 +1683,10 @@ void * TryInit_ESP32S2CHFUN(uint32_t id)
 			eps->capabilities = (eps->programmer_type << 12) | ((eps->replybuffer[1] > 4)?0x1f:0);
 		}
 		fprintf( stderr, "Found %s\n", programmer_name_string[eps->programmer_type] );
-		printf( "Programmer firmware version %d.%02d-%04x\n", (uint8_t)(eps->dev_version >> 8), (uint8_t)eps->dev_version&0xff, eps->capabilities );
+		fprintf( stderr, "Programmer firmware version %d.%02d-%04x\n", (uint8_t)(eps->dev_version >> 8), (uint8_t)eps->dev_version&0xff, eps->capabilities );
 		if( (uint16_t)(((uint8_t)(eps->dev_version >> 8) * 100) + (uint8_t)(eps->dev_version&0xff)) < (uint16_t)CURRENT_VERSION )
 		{
-			printf( "There is newer version of programmer firmware available - v.%d.%d\n", CURRENT_VERSION/100, CURRENT_VERSION%100 );
+			fprintf( stderr, "There is newer version of programmer firmware available - v.%d.%d\n", CURRENT_VERSION/100, CURRENT_VERSION%100 );
 		}
 	}
 	else if( eps->replylen <= 1 || !eps->programmer_type )
@@ -1610,11 +1707,6 @@ void * TryInit_ESP32S2CHFUN(uint32_t id)
 	{
 		MCF.DetermineChipType = ESPDetermineChipTypeOLD;
 	}
-
-	Write2LE( eps, 0x0efe ); // Trigger Init.
-	ESPFlushLLCommands( eps );
-	Write2LE( eps, 0x0afe ); 	// Reset programmer internals
-	ESPFlushLLCommands( eps );
 
 	return eps;
 }
