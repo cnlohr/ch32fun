@@ -112,8 +112,8 @@ int main( void )
 	DEBUGLOG( "MAC: %02X:%02X:%02X:%02X:%02X:%02X\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
 		hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
 
-	const uint32_t ticks_per_ms = ( FUNCONF_SYSTEM_CORE_CLOCK / 1000 );
-	const uint32_t ticks_per_poll = ( FUNCONF_SYSTEM_CORE_CLOCK / 10 );
+	const uint32_t ticks_per_ms = Ticks_from_Ms( 1 );
+	const uint32_t ticks_per_poll = Ticks_from_Ms( 100 );
 	uint32_t tick_time = SysTick->CNT;
 	uint32_t poll_time = SysTick->CNT;
 
