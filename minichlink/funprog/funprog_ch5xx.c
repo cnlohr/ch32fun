@@ -581,7 +581,7 @@ int ch5xx_microblob_init(struct SWIOState * iss, uint32_t start_addr) {
 	dmdata0_offset = 0xe0000000 | (dmdata0_offset & 0x7ff);
 	
 	if (iss->microblob_running < -1) {
-		for (unsigned int i = 0; i < ch5xx_write_block_bin_len; i+=4) {
+		for (unsigned i = 0; i < ch5xx_write_block_bin_len; i+=4) {
 			MCFWriteWord(dev, ram_base+i, *((uint32_t*)(ch5xx_write_block_bin + i)));
 		}
 	}

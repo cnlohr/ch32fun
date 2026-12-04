@@ -23,7 +23,7 @@ void SwitchMode( uint8_t ** liptr, uint8_t ** lretbuffptr )
 	FUN_PRINTF_DEBUG( "Changing programming mode to %d\n", programmer_mode );
 }
 
-static void HandleCommandBuffer( uint8_t * buffer, uint16_t reqlen, uint8_t* ret_buffer, uint16_t ret_size )
+static void HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret_buffer, unsigned ret_size )
 {
 	// buffer[0] is the request ID for HID and received buffer length for Serial/Websocket
 	uint8_t * iptr = &buffer[1];
