@@ -109,15 +109,17 @@ int main()
 		fprintf( stderr, "\n" );
 		fprintf( stderr, "\n" );
 		system( "ifconfig tapslip up 2> /dev/null" );
-		system( "ifconfig br0 10.37.38.1 2> /dev/null" );
+		system( "ifconfig tapslip2 10.37.38.1 2> /dev/null" );
 		system( "brctl addbr br0" );
 		system( "brctl addif br0 tapslip tapslip2" );
 		system( "ifconfig br0 up" );
+		system( "ifconfig tapslip up" );
+		system( "ifconfig tapslip2 up" );
 	}
 
 
 	system( "dnsmasq --port 0 --no-daemon --dhcp-range=10.37.38.10,10.37.38.254 --dhcp-leasefile=/dev/null -z --conf-file=/dev/null --interface tapslip2 --log-debug &" );
-
+interface = "br0";
 	struct ifreq ifr;
 	struct sockaddr_ll sa;
 	size_t if_name_len=strlen(interface);
@@ -248,7 +250,7 @@ printf( "Socket index %d\n", ifr.ifr_ifindex );
 			{
 				// Send frame
 				int rs;
-				if( is_tap )
+				if( 0 &&is_tap )
 				{
 					rs = write( sock_raw, ethframebuffer, ethbufferplace );
 					#if 0
