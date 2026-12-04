@@ -1,8 +1,8 @@
 #include "ch32fun.h"
 #include <stdio.h>
 
-#define SFHIP_WARN( x... ) //printf( x )
-#define DEBUGPRINT( x... ) //printf( x )
+#define SFHIP_WARN( x... ) printf( x )
+#define DEBUGPRINT( x... ) printf( x )
 
 #define SFHIP_IMPLEMENTATION
 #define HIP_PHY_HEADER_LENGTH_BYTES 0
@@ -131,7 +131,6 @@ void handle_debug_input( int numbytes, uint8_t * data )
 
 int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 {
-	//return eth_send_packet( (const uint8_t *)data, length );
 	uint8_t * d = (uint8_t*)data;
 	uint8_t * dend = d + length;
 	int i;
@@ -173,6 +172,7 @@ int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 	}
 	buf[bp++] = 0xc0;
 	_write( 0, buf, bp );
+
 	return 0;
 }
 
@@ -181,14 +181,14 @@ int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 int main( void )
 {
 	SystemInit();
-	DEBUGPRINT( "SFHIP test \n" );
 
 //	eth_get_mac_address( (uint8_t *)&hip.self_mac );
 	((uint32_t*)&hip.self_mac.mac[0])[0] =  ESIG->UNIID2;
 	((uint16_t*)&hip.self_mac.mac[0])[2] =  ESIG->UNIID1>>16;
 	hip.self_mac.mac[0] = (hip.self_mac.mac[0] & 0xfc) | 2; // Locally administered.
 
-	DEBUGPRINT( "MAC: %02X:%02X:%02X:%02X:%02X:%02X\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
+	// Need to printf.
+	DEBUGPRINT( "MAC: %02x:%02x:%02x:%02x:%02x:%02x\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
 		hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
 
 	const uint32_t ticks_per_ms = Ticks_from_Ms( 1 );

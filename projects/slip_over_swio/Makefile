@@ -10,10 +10,14 @@ dummyinterface : dummyinterface.c
 	gcc -o $@ $^
 
 test : dummyinterface
-	(mkfifo fifo0 fifo1)||(true)
+ifneq ($(shell id -u), 0)
+	@echo "You must be root to perform this action."
+	exit 1
+else
+	(mkfifo fifo0 fifo1 2>/dev/null)||(true)
 	./dummyinterface > fifo0 < fifo1 &
 	$(MINICHLINK)/minichlink -T < fifo0 > fifo1
-	
+endif
 
 #tuninterface : tuninterface.c
 #	gcc -o $@ $^

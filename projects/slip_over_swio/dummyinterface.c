@@ -6,17 +6,20 @@
 #include <linux/if_packet.h> //For PACKET_ADD_MEMBERSHIP, etc.
 #include <linux/wireless.h>
 #include <linux/if.h>
+#include <linux/if_tun.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
 #include <sys/time.h>
 #include <sys/types.h>
+
 #include <unistd.h>
+#include <fcntl.h>
 #include <string.h>
-//#include <net/if.h>
 
 int sock_raw;
+int is_tap;
 
 void * recvthread( void * v )
 {
@@ -32,7 +35,15 @@ void * recvthread( void * v )
 		iov[0].iov_len = sizeof( buffer );
 		msg.msg_iov = iov;
 		msg.msg_iovlen = 1;
-		int data_size = recvmsg( sock_raw, &msg, 0 );
+		int data_size;
+		if( is_tap )
+		{
+			data_size = read( sock_raw, buffer, sizeof(buffer) );
+		}
+		else
+		{
+			data_size = recvmsg( sock_raw, &msg, 0 );
+		}
 
 		if( data_size < 0 )
 		{
@@ -46,16 +57,81 @@ void * recvthread( void * v )
 
 int main()
 {
-	system( "ip link add dummyslip type dummy 2> /dev/null" );
+	//system( "ip link add tapslip2 type tap 2> /dev/null" );
+	//system( "ifconfig tapslip2 up 2> /dev/null" );
 
-	const char * interface = "dummyslip";
+//	system( "nmcli connection del dummyslip" );
+//	system( "nmcli connection add type dummy ifname dummyslip ipv4.method shared con-name dummyslip" );
+//	system( "nmcli connection up dummyslip" );
+
+	const char * interface = "tapslip";
+	is_tap = 1;
+
+	if( is_tap )
+	{
+		int tunsock0 = open("/dev/net/tun", O_RDWR);
+		if(tunsock0 == -1) {
+		    perror("tapdev: tapdev_init: open");
+		    exit(1);
+		}
+		struct ifreq ifr;
+		memset(&ifr, 0, sizeof(ifr));
+		int err;
+		ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
+
+		strncpy(ifr.ifr_name, "tapslip2", IFNAMSIZ);
+		if( (err = ioctl(tunsock0, TUNSETIFF, (void *) &ifr)) < 0 ) {
+			printf( "Can't tunsock0 this[1]\n" );
+		    close(tunsock0);
+		    return err;
+		}
+
+
+		int tunsock = open("/dev/net/tun", O_RDWR);
+		if(tunsock == -1) {
+		    perror("tapdev: tapdev_init: open");
+		    exit(1);
+		}
+
+		memset(&ifr, 0, sizeof(ifr));
+		ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
+
+		strncpy(ifr.ifr_name, "tapslip", IFNAMSIZ);
+		if( (err = ioctl(tunsock, TUNSETIFF, (void *) &ifr)) < 0 ) {
+			printf( "Can't tunsock this\n" );
+		    close(tunsock);
+		    return err;
+		}
+
+		fprintf( stderr, "\n" );
+		fprintf( stderr, "\n" );
+		system( "ip link set dev tapslip address 2e:bd:4d:92:53:29" );
+		fprintf( stderr, "\n" );
+		fprintf( stderr, "\n" );
+		system( "ifconfig tapslip up 2> /dev/null" );
+		system( "ifconfig br0 10.37.38.1 2> /dev/null" );
+		system( "brctl addbr br0" );
+		system( "brctl addif br0 tapslip tapslip2" );
+		system( "ifconfig br0 up" );
+	}
+
+
+	system( "dnsmasq --port 0 --no-daemon --dhcp-range=10.37.38.10,10.37.38.254 --dhcp-leasefile=/dev/null -z --conf-file=/dev/null --interface tapslip2 --log-debug &" );
 
 	struct ifreq ifr;
 	struct sockaddr_ll sa;
 	size_t if_name_len=strlen(interface);
 	int ss = 0;
 
-	sock_raw = socket( PF_PACKET, SOCK_RAW, htons(ETH_P_ALL) );
+	if( is_tap )
+	{
+		sock_raw = socket( AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+	}
+	else
+	{
+		sock_raw = socket( PF_PACKET, SOCK_RAW, htons(ETH_P_ALL) );
+	}
+
 	if( sock_raw < 0 )
 	{
 		fprintf( stderr, "Error: Can't open socket.\n" );
@@ -75,39 +151,44 @@ int main()
 
 	ioctl( sock_raw, SIOCGIFINDEX, &ifr );
 
+	memset( &sa, 0, sizeof( sa ) );
+	sa.sll_family=AF_PACKET;
+	sa.sll_protocol = 0x0000;//(is_tap)?htons(ETH_P_ALL):0x0000;
+	sa.sll_ifindex = ifr.ifr_ifindex;
+	sa.sll_hatype = 0;
+//	sa.sll_pkttype = PACKET_HOST;
+	bind( sock_raw,(const struct sockaddr *)&sa, sizeof( sa ) );
+
+printf( "Socket index %d\n", ifr.ifr_ifindex );
 //#define PROMISC
 #ifdef PROMISC
 	ifr.ifr_flags |= IFF_PROMISC;
 	ioctl(sock_raw, SIOCSIFFLAGS, &ifr);
 #endif
 
-	memset( &sa, 0, sizeof( sa ) );
-	sa.sll_family=AF_PACKET;
-	sa.sll_protocol = 0x0000;
-	sa.sll_ifindex = ifr.ifr_ifindex;
-	sa.sll_hatype = 0;
-//	sa.sll_pkttype = PACKET_HOST;
-	bind( sock_raw,(const struct sockaddr *)&sa, sizeof( sa ) );
-
-
-	// https://stackoverflow.com/questions/10070008/reading-from-pf-packet-sock-raw-with-read-misses-packets MAYBE?
-	struct packet_mreq mr = { 0 };
-	memset(&mr, 0, sizeof(mr));
-	mr.mr_ifindex = sa.sll_ifindex;
-	mr.mr_type = PACKET_MR_PROMISC;
-	if (setsockopt(sock_raw, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mr, sizeof(mr)) < 0) {
-		fprintf( stderr, "Error setting packet membership\n" );
-	}
-
-
-	memset(&ifr, 0, sizeof(struct ifreq));
-	strncpy(ifr.ifr_name, interface, IFNAMSIZ-1);
-	if( ioctl( sock_raw, SIOCGIFHWADDR, &ifr ) < 0 )
+	if( !is_tap )
 	{
-		fprintf( stderr, "Error: Couldn't get self-MAC\n" );
-		close( sock_raw );
-		return -1;
+		// https://stackoverflow.com/questions/10070008/reading-from-pf-packet-sock-raw-with-read-misses-packets MAYBE?
+		struct packet_mreq mr = { 0 };
+		memset(&mr, 0, sizeof(mr));
+		mr.mr_ifindex = sa.sll_ifindex;
+		mr.mr_type = PACKET_MR_PROMISC;
+		if (setsockopt(sock_raw, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mr, sizeof(mr)) < 0) {
+			fprintf( stderr, "Error setting packet membership\n" );
+		}
+
+
+		memset(&ifr, 0, sizeof(struct ifreq));
+		strncpy(ifr.ifr_name, interface, IFNAMSIZ-1);
+		if( ioctl( sock_raw, SIOCGIFHWADDR, &ifr ) < 0 )
+		{
+			fprintf( stderr, "Error: Couldn't get self-MAC\n" );
+			close( sock_raw );
+			return -1;
+		}
+
 	}
+
 
 	//This one is really useful on some OLD systems.  On newer systems, it breaks things.
 	ss = setsockopt( sock_raw, SOL_SOCKET, SO_BINDTODEVICE, interface, strlen(interface) );
@@ -118,6 +199,11 @@ int main()
 		close( sock_raw );
 		return -1;
 	}
+
+
+
+	pthread_t thd;
+	pthread_create( &thd, 0, recvthread, 0 );
 
 	uint8_t ethframebuffer[8192];
 	int ethbufferplace = 0;
@@ -130,7 +216,7 @@ int main()
 			fprintf( stderr, "End of pipe\n" );
 			exit( -3 );
 		}
-fprintf( stderr, "%d %02x %c\n", escape, c, c );
+//fprintf( stderr, "%d %02x %c\n", escape, c, c );
 		if( ethbufferplace >= ethframebuffer ) escape = 2;
 
 		if( escape == 2 )
@@ -161,8 +247,25 @@ fprintf( stderr, "%d %02x %c\n", escape, c, c );
 			if( c == 0xc0 )
 			{
 				// Send frame
-				int rs = send( sock_raw, ethframebuffer, ethbufferplace, MSG_NOSIGNAL );
-				fprintf( stderr, "Sending (%d) -> %d\n", ethbufferplace, rs );
+				int rs;
+				if( is_tap )
+				{
+					rs = write( sock_raw, ethframebuffer, ethbufferplace );
+					#if 0
+sa.sll_halen = 0;
+					sa.sll_addr[0] = 0xaa;
+					sa.sll_addr[1] = 0xaa;
+					sa.sll_addr[2] = 0xaa;
+					sa.sll_addr[3] = 0xaa;
+					sa.sll_addr[4] = 0xaa;
+					sa.sll_addr[5] = 0xaa;
+					rs = sendto( sock_raw, ethframebuffer, ethbufferplace, MSG_NOSIGNAL, &sa, sizeof(sa) );
+#endif
+
+				}
+				else
+					rs = send( sock_raw, ethframebuffer, ethbufferplace, MSG_NOSIGNAL );
+				fprintf( stderr, "Sending (%d) -> %d (%d)\n", ethbufferplace, rs, is_tap );
 				ethbufferplace = 0;
 			}
 			else
