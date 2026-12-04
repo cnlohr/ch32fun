@@ -16,9 +16,10 @@
 #define UPDI_SUPPORT             0 // Currently implemented only on ESP32-S2
 #define USB_HID_INTERFACE        1 // Most common was, doesn't require USB drivers
 #define USB_VENDOR_INTERFACE     0 // Not yet implemented, would provide browser support on Android
-#define WEBSOCKET_INTERFACE      0 // Not yet implemented
+#define WEBSOCKET_INTERFACE      0
 #define WEB_INTERFACE            0 // Not yet implemented
 #define BLE_INTERFACE            0 // Not yet implemented
+#define SERIAL_INTERFACE         0
 #define MCO_SUPPORT              1 // Optional clock output. Needs platform specific implementation
 
 // List of currently known programmer implementations
@@ -32,6 +33,7 @@
 // Choose the one you have
 #define PROGRAMMER_TYPE          
 
+#define HAS_SERIAL               (SERIAL_INTERFACE << 13)
 #define HAS_MCO                  (MCO_SUPPORT << 12)
 #define HAS_BLE                  (BLE_INTERFACE << 11)
 #define HAS_WEB_UI               (WEB_INTERFACE << 10)

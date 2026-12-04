@@ -55,7 +55,11 @@ Now funprog supports custom commands that can be sent from minichlink using ``-X
 ## Useful links about RVSWD
 
 https://github.com/perigoso/sigrok-rvswd/blob/main/pd.py
+
 https://perigoso.github.io/rins/rvswd/index.html
+
 https://github.com/ch32-riscv-ug/wch-protocols/
+
 https://github.com/openwch/ch32v003/blob/main/RISC-V%20QingKeV2%20Microprocessor%20Debug%20Manual.pdf
+
 https://github.com/bmx/SaleaeRVSWDAnalyzer

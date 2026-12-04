@@ -338,7 +338,7 @@ int ch5xx_read_eeprom(struct SWIOState * iss, uint32_t addr, uint8_t* buffer, ui
 		iss->statetag = STTAG("FREP");
 	}
 	
-	for (int i = 0; i < len; i++) {
+	for (uint32_t i = 0; i < len; i++) {
 		uint32_t local_buffer = 0;
 		MCFWriteReg32(dev, DMCOMMAND, 0x00271000); // Execute program.
 		do {
@@ -465,7 +465,7 @@ int ch5xx_read_options_bulk(struct SWIOState * iss, uint32_t addr, uint8_t* buff
 		iss->statetag = STTAG("FOPB");
 	}
 
-for (int i = 0; i < len; i += 4) {
+for (uint32_t i = 0; i < len; i += 4) {
 		uint8_t timeout = 100;
 		MCFWriteReg32(dev, DMCOMMAND, 0x00271000); // Execute program.
 		do {
@@ -581,7 +581,7 @@ int ch5xx_microblob_init(struct SWIOState * iss, uint32_t start_addr) {
 	dmdata0_offset = 0xe0000000 | (dmdata0_offset & 0x7ff);
 	
 	if (iss->microblob_running < -1) {
-		for (int i = 0; i < ch5xx_write_block_bin_len; i+=4) {
+		for (unsigned i = 0; i < ch5xx_write_block_bin_len; i+=4) {
 			MCFWriteWord(dev, ram_base+i, *((uint32_t*)(ch5xx_write_block_bin + i)));
 		}
 	}
@@ -638,7 +638,7 @@ int ch5xx_write_flash_using_microblob(struct SWIOState * iss, uint32_t start_add
 	uint32_t byte = 0;
 	while(byte < len) {
 		// uint32_t current_word = *((uint32_t*)(data+byte));
-		uint32_t current_word = data[byte] | data[byte+1] << 8 | data[byte+2] << 16 | data[byte+3] << 24;
+		uint32_t current_word = (uint32_t)data[byte] | (uint32_t)data[byte+1] << 8 | (uint32_t)data[byte+2] << 16 | (uint32_t)data[byte+3] << 24;
 
 		if (current_word) MCFWriteReg32( dev, BDMDATA0, current_word);
 		else MCFWriteReg32( dev, BDMDATA1, 2);
@@ -823,11 +823,11 @@ int ch5xx_verify_data(struct SWIOState * iss, uint32_t addr, uint8_t* data, uint
 		iss->statetag = STTAG("FVER");
 	}
 	
-	for (int i = 0; i < len; i += 4) {
+	for (uint32_t i = 0; i < len; i += 4) {
 		uint8_t timeout = 200;
 		MCFWriteReg32(dev, DMCOMMAND, 0x00271000); // Execute program.
 		MCFReadReg32(dev, BDMDATA0, &dmdata0);
-		uint32_t word = data[i] | data[i+1] << 8 | data[i+2] << 16 | data[i+3] << 24;
+		uint32_t word = (uint32_t)data[i] | (uint32_t)data[i+1] << 8 | (uint32_t)data[i+2] << 16 | (uint32_t)data[i+3] << 24;
 		// if (dmdata0 != *((uint32_t*)(data+i))) {
 		if (dmdata0 != word) {
 			do {
@@ -854,24 +854,24 @@ int CH5xxErase(struct SWIOState * iss, uint32_t addr, uint32_t len, enum MemoryA
 	struct SWIOState * dev = iss;
 	
 	int ret = 0;
-	int sector_size = iss->sectorsize;
+	uint32_t sector_size = iss->sectorsize;
 	uint8_t flash_cmd;
 
 	ch5xx_set_clock(dev, 0);
 
 	uint32_t left = len;
-	int chunk_to_erase = addr;
+	uint32_t chunk_to_erase = addr;
 
 	ch5xx_flash_open(dev, 0xe0);
 	chunk_to_erase = chunk_to_erase & ~(sector_size-1);
 	while(left) {
-		if (!(chunk_to_erase & 0xFFFF) && left >= (64*1024)) {
-			sector_size = 64*1024;
+		if (!(chunk_to_erase & 0xFFFF) && left >= (64*1024UL)) {
+			sector_size = 64*1024UL;
 			flash_cmd = 0xd8;
-		} else if (iss->target_chip_type == CHIP_CH570 && !(chunk_to_erase & 0x7FFF) && left >= (32*1024)) {
-			sector_size = 32*1024;
+		} else if (iss->target_chip_type == CHIP_CH570 && !(chunk_to_erase & 0x7FFF) && left >= (32*1024UL)) {
+			sector_size = 32*1024UL;
 			flash_cmd = 0x52;
-		} else if (!(chunk_to_erase & 0xFFF) && left >= (4*1024) ) {
+		} else if (!(chunk_to_erase & 0xFFF) && left >= (4*1024UL) ) {
 			sector_size = 4*1024;
 			flash_cmd = 0x20;
 		} else {

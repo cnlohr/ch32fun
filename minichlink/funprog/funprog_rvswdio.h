@@ -516,7 +516,7 @@ chip_identified:
 		else if( read_protection == 0 )
 		{
 			uint32_t one;
-			int two;
+			int32_t two;
 			MCFWriteReg32( dev, BDMDATA0, 0x4002201c );
 			MCFWriteReg32( dev, DMCOMMAND, 0x00271008 ); // Copy data to x8, and execute.
 			WaitForDoneOp( dev );
@@ -949,7 +949,7 @@ static int EraseFlash( struct SWIOState * iss, uint32_t address, uint32_t length
 		// 16.4.7, Step 3: Check the BSY bit of the FLASH_STATR register to confirm that there are no other programming operations in progress.
 		// skip (we make sure at the end)
 
-		int chunk_to_erase = address;
+		uint32_t chunk_to_erase = address;
 
 		while( chunk_to_erase < address + length )
 		{
@@ -978,10 +978,10 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 
 	if( DetermineChipTypeAndSectorInfo( iss, NULL ) ) return -9;
 
-	const int blob_size = len;
+	const uint32_t blob_size = len;
 	uint32_t wp = address_to_write;
 	uint32_t ew = wp + blob_size;
-	int group = -1;
+	int32_t group = -1;
 	int is_flash = 0;
 	int rw = 0;
 
@@ -1050,10 +1050,10 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 				WaitForFlash( dev );
 			}
 
-			int j;
+			uint32_t j;
 			for( j = 0; j < blob_size/4; j++ )
 			{
-				int index = (wp-address_to_write);
+				int32_t index = (wp-address_to_write);
 				uint32_t data = 0xffffffff;
 				if( index + 3 < blob_size )
 				{
@@ -1079,7 +1079,7 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 			{
 				if( is_last_block )
 				{
-					WriteWord( dev, 0x40022010, CR_PAGE_PG | (1<<21) ); // Page Start
+					WriteWord( dev, 0x40022010, CR_PAGE_PG | (1UL<<21) ); // Page Start
 					if( WaitForFlash( dev ) ) return -13;
 				}
 			}
@@ -1087,13 +1087,13 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 			{
 				// Datasheet says the x03x needs to have this called every group-of-16, but that's not true, it should be every 16-words.
 				WriteWord( dev, 0x40022014, group );  //0x40022014 -> FLASH->ADDR
-				WriteWord( dev, 0x40022010, CR_PAGE_PG|CR_STRT_Set ); // 0x40022010 -> FLASH->CTLR
+				WriteWord( dev, 0x40022010, CR_PAGE_PG | CR_STRT_Set ); // 0x40022010 -> FLASH->CTLR
 				if( WaitForFlash( dev ) ) return -16;
 			}
 		}
 		else
 		{
-			int index = (wp-address_to_write);
+			int32_t index = (wp-address_to_write);
 			uint32_t data = 0xffffffff;
 			if( index + 3 < blob_size )
 			{

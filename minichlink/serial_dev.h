@@ -2,6 +2,7 @@
 #define _SERIAL_DEV_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #if defined(WINDOWS) || defined(WIN32) || defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -44,5 +45,6 @@ int serial_dev_do_dtr_reset(serial_dev_t *dev);
 int serial_dev_flush_rx(serial_dev_t *dev);
 /* returns -1 on close error */
 int serial_dev_close(serial_dev_t *dev);
+int serial_dev_set_baud(serial_dev_t *dev, uint32_t baud);
 
 #endif
