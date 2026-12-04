@@ -1881,9 +1881,12 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			serial_dev_read( eps->serial, &init_byte, 1);
 			if( init_byte < 7 ) eps->programmer_type = init_byte;
 			else eps->programmer_type = 0;
-
+#if !defined(__APPLE__)
 			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32 )
 			{
+// I couldn't make switching baud rate work reliably (almost at all) on my macos vm.
+// If anyone with macos wants to fix this, please do it.
+// Switching to higher rate will make origrammer 2-3 times faster
 #if !defined(__APPLE__)
 				fprintf( stderr, "Switching to 500000 baud\n");
 				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30};
@@ -1912,6 +1915,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 				}
 				serial_dev_flush_rx( eps->serial );
 			}
+#endif
 		}
 		else
 		{

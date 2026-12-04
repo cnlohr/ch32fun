@@ -1,11 +1,18 @@
 //Don't fortget to apt-get install libssl-dev
 //#include <openssl/applink.c>
 
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <string.h>
+#include "cnsslclient.h"
+
 #if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 #include "winsock2.h"
-#include <string.h>
 #define MSG_NOSIGNAL 0
 #define NO_SSL 1
+static uint8_t did_wsa_init;
 #else
 #define NO_SSL 1
 #include <unistd.h>
@@ -20,13 +27,6 @@
 #include <openssl/err.h>
 #endif
 
-#include <stdio.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <sys/types.h>
-#include <string.h>
-#include "cnsslclient.h"
-
 static uint8_t did_ssl_init;
 
 struct cnsslinternal
@@ -37,7 +37,7 @@ struct cnsslinternal
 #else
 	int ctx, c;
 #endif
-	int       sock;
+	int sock;
 };
 
 cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
@@ -45,10 +45,27 @@ cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
 	struct sockaddr_in serveraddr;
 	struct hostent *server;
 
+#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
+	if( !did_wsa_init )
+	{
+		WSADATA wsa;
+		if( WSAStartup( MAKEWORD( 2, 2 ), &wsa ) != 0 )
+		{
+			fprintf( stderr, "WSAStartup failed.\n" );
+			return 0;
+		}
+		did_wsa_init = 1;
+	}
+	SOCKET sockfd = socket(AF_INET, SOCK_STREAM, 0);
+	if( sockfd == INVALID_SOCKET )
+	{
+		fprintf( stderr, "Can't create socket. WSAGetLastError=%d\n", WSAGetLastError() );
+#else
 	int sockfd = socket(AF_INET, SOCK_STREAM, 0);
 	if( sockfd < 0 )
 	{
 		fprintf( stderr, "Can't create socket.\n" );
+#endif
 		return 0;
 	}
 
@@ -86,7 +103,7 @@ cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
 #if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 		fprintf( stderr, "ERROR: SSL Not currently supported in Win32\n" );
 #else
-    fprintf( stderr, "ERROR: compiled without SSL suport\n" );
+		fprintf( stderr, "ERROR: compiled without SSL suport\n" );
 #endif
 		return 0;
 	}
@@ -193,6 +210,13 @@ void CNSSLShutdown()
 	}
 #endif
 	did_ssl_init = 0;
+#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
+	if( did_wsa_init )
+	{
+		WSACleanup();
+		did_wsa_init = 0;
+	}
+#endif
 }
 
 int CNSSLGetSock( cnsslclient c )
