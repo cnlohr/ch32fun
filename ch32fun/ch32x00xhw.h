@@ -46,7 +46,7 @@ typedef enum IRQn
     TIM1_CC_IRQn = 37,       /* TIM1 Capture Compare Interrupt                       */
     TIM2_IRQn = 38,          /* TIM2 global Interrupt                                */
 
-#if defined(CH32V005) || defined(CH32V006) || defined(CH32V007_M007)
+#if defined(CH32V005) || defined(CH32V006) || defined(CH32V007) || defined(CH32M007) || defined(CH32V007_M007)
     USART2_IRQn = 39,        /* USART2 global Interrupt                              */
     OPCM_IRQn = 40,          /* OPCM global Interrupt                                */
 #endif
