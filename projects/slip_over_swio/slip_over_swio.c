@@ -38,9 +38,8 @@ static bool response_sent[SFHIP_TCP_SOCKETS] = { false };
 void sfhip_got_dhcp_lease( sfhip *hip, sfhip_address addr )
 {
 	uint32_t ip = HIPNTOHL( addr );
-	DEBUGPRINT( "\nGot IP: %lu.%lu.%lu.%lu\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
-	DEBUGPRINT( "HTTP server ready at http://%lu.%lu.%lu.%lu/\n\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF,
-		( ip >> 8 ) & 0xFF, ip & 0xFF );
+	//DEBUGPRINT( "\nGot IP: %lu.%lu.%lu.%lu\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
+	//DEBUGPRINT( "HTTP server ready at http://%lu.%lu.%lu.%lu/\n\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
 }
 
 // called by sfhip when a new TCP connection arrives
@@ -81,7 +80,7 @@ void sfhip_tcp_socket_closed( sfhip *hip, int sockno )
 
 /////////////////////////////////////////////////////////////////////////////////////
 // SLIP PHY
-
+int ptkfrct = 0;
 int last = 0;
 void handle_debug_input( int numbytes, uint8_t * data )
 {
@@ -94,7 +93,7 @@ void handle_debug_input( int numbytes, uint8_t * data )
 	{
 		uint8_t c = *(data++);
 
-		if( ppl >= SFHIP_MTU ) escape = 2;
+		if( ppl >= SFHIP_MTU ) { escape = 2; }
 
 		if( escape == 0 )
 		{
@@ -102,9 +101,11 @@ void handle_debug_input( int numbytes, uint8_t * data )
 			else if( c == 0xc0 )
 			{
 				// EOP!
-				
+				sfhip_accept_packet( &hip, &scratchRX, ppl );
 				ppl = 0;
 			}
+			else
+				p[ppl++] = c;
 		}
 		else if( escape == 1 )
 		{
@@ -131,13 +132,19 @@ void handle_debug_input( int numbytes, uint8_t * data )
 
 int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 {
+	// Force packet to be in tx scratch.
+	if( data != &scratchTX )
+	{
+		memcpy( &scratchTX, data, length );
+		data = &scratchTX;
+	}
 	uint8_t * d = (uint8_t*)data;
 	uint8_t * dend = d + length;
 	int i;
 	char buf[8];
 	int bp = 0;
 	int esc = 0;
-	for( ; d != dend && !esc; )
+	for( ; d != dend; )
 	{
 		if( esc )
 		{
@@ -205,12 +212,15 @@ int main( void )
 			sfhip_tick( &hip, &scratchTX, 1 );
 			tick_time = now + ticks_per_ms;
 		}
+//			printf( "\xff\xff\xff\xff\xff\xff*******LEASE CON %d\xc0", dhcp_ack_lease_time, dhcp_ack_lease_time );
 
 		// poll PHY for link status changes
 		if ( TimeElapsed32( now, poll_time ) > 0 )
 		{
 			poll_time = now + ticks_per_poll;
 		}
+
+		poll_input();
 	}
 }
 

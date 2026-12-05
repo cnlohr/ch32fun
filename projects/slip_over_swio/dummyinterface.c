@@ -14,12 +14,15 @@
 #include <sys/time.h>
 #include <sys/types.h>
 
+#include <pthread.h>
+
 #include <unistd.h>
 #include <fcntl.h>
 #include <string.h>
 
 int sock_raw;
 int is_tap;
+int tunsock;
 
 void * recvthread( void * v )
 {
@@ -38,7 +41,7 @@ void * recvthread( void * v )
 		int data_size;
 		if( is_tap )
 		{
-			data_size = read( sock_raw, buffer, sizeof(buffer) );
+			data_size = read( tunsock, buffer, sizeof(buffer) );
 		}
 		else
 		{
@@ -52,6 +55,52 @@ void * recvthread( void * v )
 		}
 
 		fprintf( stderr, "PC->SLIP: %d\n", data_size );
+
+#if 1
+		uint8_t * d = (uint8_t*)buffer;
+		uint8_t * dend = d + data_size;
+		int i;
+		uint8_t buf[8];
+		int bp = 0;
+		int esc = 0;
+		for( ; d != dend; )
+		{
+			if( esc )
+			{
+				buf[bp++] = esc;
+				esc = 0;
+			}
+			else
+			{
+				uint8_t c = *(d++);
+				if( c == 0xc0 )
+				{
+					buf[bp++] = 0xdb;
+					esc = 0xdc; // ESC ESC_END
+				}
+				else if( c == 0xdb )
+				{
+					buf[bp++] = 0xdb;
+					esc = 0xdd; // ESC ESC_ESC
+				}
+				else
+				{
+					buf[bp++] = c;
+				}
+			}
+
+			// Check to flush buf.
+			if( bp >= 7 )
+			{
+				//fprintf( stderr, "WRITE OUT AT (PC->Device) %d  %02x%02x%02x%02x%02x%02x%02x\n", bp, buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6] );
+				write( STDOUT_FILENO, buf, bp );
+				bp = 0;
+			}
+		}
+		buf[bp++] = 0xc0;
+		write( STDOUT_FILENO, buf, bp );
+		//fprintf( stderr, "WRITE OUT AT (PC->Device) %d %02x%02x%02x%02x%02x%02x%02x\n", bp, buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6] );
+#endif
 	}
 }
 
@@ -69,12 +118,14 @@ int main()
 
 	if( is_tap )
 	{
+		struct ifreq ifr;
+		int err;
+#if 0
 		int tunsock0 = open("/dev/net/tun", O_RDWR);
 		if(tunsock0 == -1) {
 		    perror("tapdev: tapdev_init: open");
 		    exit(1);
 		}
-		struct ifreq ifr;
 		memset(&ifr, 0, sizeof(ifr));
 		int err;
 		ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
@@ -86,8 +137,8 @@ int main()
 		    return err;
 		}
 
-
-		int tunsock = open("/dev/net/tun", O_RDWR);
+#endif
+		tunsock = open("/dev/net/tun", O_RDWR);
 		if(tunsock == -1) {
 		    perror("tapdev: tapdev_init: open");
 		    exit(1);
@@ -98,7 +149,7 @@ int main()
 
 		strncpy(ifr.ifr_name, "tapslip", IFNAMSIZ);
 		if( (err = ioctl(tunsock, TUNSETIFF, (void *) &ifr)) < 0 ) {
-			printf( "Can't tunsock this\n" );
+			fprintf( stderr, "Can't tunsock this\n" );
 		    close(tunsock);
 		    return err;
 		}
@@ -109,17 +160,17 @@ int main()
 		fprintf( stderr, "\n" );
 		fprintf( stderr, "\n" );
 		system( "ifconfig tapslip up 2> /dev/null" );
-		system( "ifconfig tapslip2 10.37.38.1 2> /dev/null" );
 		system( "brctl addbr br0" );
-		system( "brctl addif br0 tapslip tapslip2" );
+		system( "brctl addif br0 tapslip" );
+		system( "ifconfig br0 10.37.38.1 2> /dev/null" );
 		system( "ifconfig br0 up" );
 		system( "ifconfig tapslip up" );
-		system( "ifconfig tapslip2 up" );
 	}
 
 
-	system( "dnsmasq --port 0 --no-daemon --dhcp-range=10.37.38.10,10.37.38.254 --dhcp-leasefile=/dev/null -z --conf-file=/dev/null --interface tapslip2 --log-debug &" );
-interface = "br0";
+	system( "dnsmasq --port 0 --no-daemon --dhcp-range=10.37.38.10,10.37.38.254 --dhcp-leasefile=/dev/null -z --conf-file=/dev/null --interface br0 --log-debug &" );
+
+	interface = "tapslip";
 	struct ifreq ifr;
 	struct sockaddr_ll sa;
 	size_t if_name_len=strlen(interface);
@@ -161,7 +212,6 @@ interface = "br0";
 //	sa.sll_pkttype = PACKET_HOST;
 	bind( sock_raw,(const struct sockaddr *)&sa, sizeof( sa ) );
 
-printf( "Socket index %d\n", ifr.ifr_ifindex );
 //#define PROMISC
 #ifdef PROMISC
 	ifr.ifr_flags |= IFF_PROMISC;
@@ -213,16 +263,18 @@ printf( "Socket index %d\n", ifr.ifr_ifindex );
 	while(1)
 	{
 		int c = getchar();
+		//fprintf( stderr, "%c", c );
 		if( c == EOF )
 		{
 			fprintf( stderr, "End of pipe\n" );
 			exit( -3 );
 		}
-//fprintf( stderr, "%d %02x %c\n", escape, c, c );
-		if( ethbufferplace >= ethframebuffer ) escape = 2;
+
+		if( ethbufferplace >= sizeof( ethframebuffer ) ) { ethbufferplace = 2; }
 
 		if( escape == 2 )
 		{
+			// Spin here until we are released.
 			if( c == 0xc0 )
 			{
 				ethbufferplace = 0;
@@ -246,13 +298,14 @@ printf( "Socket index %d\n", ifr.ifr_ifindex );
 		}
 		else
 		{
-			if( c == 0xc0 )
+			if( c == 0xdb ) escape = 1;
+			else if( c == 0xc0 )
 			{
 				// Send frame
 				int rs;
-				if( 0 &&is_tap )
+				if( is_tap )
 				{
-					rs = write( sock_raw, ethframebuffer, ethbufferplace );
+					rs = write( tunsock, ethframebuffer, ethbufferplace );
 					#if 0
 sa.sll_halen = 0;
 					sa.sll_addr[0] = 0xaa;
@@ -270,6 +323,7 @@ sa.sll_halen = 0;
 				fprintf( stderr, "Sending (%d) -> %d (%d)\n", ethbufferplace, rs, is_tap );
 				ethbufferplace = 0;
 			}
+
 			else
 			{
 				ethframebuffer[ethbufferplace++] = c;

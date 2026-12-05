@@ -415,7 +415,7 @@ typedef struct
 	// Bitfileds go at end.
 #if SFHIP_DHCP_CLIENT
 	int need_to_discover : 1;
-	int tries_before_discover : 3;
+	unsigned tries_before_discover : 3;
 #endif
 
 } sfhip;

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <getopt.h>
+#include <fcntl.h>
 #include "cmdserver.h"
 #include "terminalhelp.h"
 #include "minichlink.h"
@@ -500,6 +501,12 @@ keep_going:
 					memset( input_buf, 0, sizeof(input_buf) );
 				}
 #endif
+#else // TERMINAL_INPUT_BUFFER
+#if defined(WINDOWS) || defined(WIN32) || defined(_WIN32)
+				int isinatty = true; // Windows doesn't care.
+#else
+				int isinatty = isatty( fileno(stdout) );
+#endif
 #endif
 				uint32_t appendword = 0;
 				do
@@ -573,10 +580,27 @@ keep_going:
 							int i;
 							for( i = 0; i < 3; i++ )
 							{
-								if( !IsKBHit() ) break;
-								appendword |= ReadKBByte() << (i*8+8);
+								if( isinatty )
+								{
+									if( !IsKBHit() ) break;
+									appendword |= ReadKBByte() << (i*8+8);
+								}
+								else
+								{
+									// Not a TTY.
+									static int in_nonblock = 0;
+									if( !in_nonblock )
+									{
+										int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
+										fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
+										in_nonblock = 1;
+									}
+									uint8_t c;
+									int r = read(STDIN_FILENO, &c, 1 );
+									if( r <= 0 ) break;
+									appendword |= c << (i*8+8);
+								}
 							}
-
 
 							// So, previously, we would always use 0x04 as the code for
 							// no bytes to send/receive remaining.  But, it looks like 0x00
@@ -607,7 +631,7 @@ keep_going:
 							fprintf( stderr, "Terminal dead.  code %d\n", r );
 							return -32;
 						}
-						else if( r < 0 )
+						else if( r <= 0 )
 						{
 							// Other end ack'd without printf. (Or there is another situation)
 							appendword = 0;
