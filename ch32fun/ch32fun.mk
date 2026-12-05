@@ -67,6 +67,12 @@ GCCMAJOR := $(firstword $(subst ., ,$(GCCVERSION)))
 # every major version below 13 maps to 0, anything 13 or above maps to 1
 GCCVERSION13 := $(if $(filter 1 2 3 4 5 6 7 8 9 10 11 12,$(GCCMAJOR)),0,1)
 
+# The CH32M007 is a CH32V007 with a motor driver: build it as a CH32V007
+ifeq ($(TARGET_MCU),CH32M007)
+	override TARGET_MCU:=CH32V007
+	CFLAGS_ARCH+=-DCH32M007
+endif
+
 ifeq ($(findstring CH32V00,$(TARGET_MCU)),CH32V00) # CH32V002, 3, 4, 5, 6, 7
 	MCU_PACKAGE?=1
 	GENERATED_LD_FILE?=$(CH32FUN)/generated_ch32v003.ld
@@ -95,6 +101,8 @@ ifeq ($(findstring CH32V00,$(TARGET_MCU)),CH32V00) # CH32V002, 3, 4, 5, 6, 7
 		TARGET_MCU_LD:=7
 	else ifeq ($(findstring CH32V007, $(TARGET_MCU)), CH32V007)
 		TARGET_MCU_LD:=7
+		# the CH32V007 belongs to WCH's CH32V007_M007 group too
+		CFLAGS_ARCH+=-DCH32V007_M007
 	else
 		ERROR:=$(error Unknown MCU $(TARGET_MCU))
 	endif
