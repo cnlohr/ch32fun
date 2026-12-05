@@ -1,8 +1,13 @@
 // This file is loosely based on aappleby's GDBServer.
 
 // Connect in with:
-//   gdb-multiarch -ex "set debug remote 1" -ex "target extended-remote :3333" ./blink.elf 
-//   gdb-multiarch -ex "target extended-remote :3333" ./blink.elf 
+//   gdb-multiarch -ex "set osabi none" -ex "set debug remote 1" -ex "target extended-remote :3333" ./blink.elf 
+//   gdb-multiarch -ex "set osabi none" -ex "target extended-remote :3333" ./blink.elf 
+//
+// "set osabi none": gdb-multiarch otherwise takes the ELF for a Linux program, and
+// on RISC-V Linux it steps by setting a breakpoint on the next instruction (which
+// here means rewriting a flash page per step). Bare-metal, it single-steps with
+// the debug module.
 
 #include "minichlink.h"
 #include "chips.h"
