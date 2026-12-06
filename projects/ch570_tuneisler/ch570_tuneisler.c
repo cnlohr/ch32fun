@@ -20,9 +20,9 @@ uint32_t scanplan[MAX_CHANNELS] = {
 	22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
 	33, 34, 35, 36, 39 };
 
-#define TARGET_CHANNEL_TIME 60000 // In HCLK ticks
+#define TARGET_CHANNEL_TIME 20000 // In HCLK ticks
 #define SEEDPING (TARGET_CHANNEL_TIME/100)
-#define NOM_GOOD_CONF ((MAX_CHANNELS)*3)
+#define NOM_GOOD_CONF ((MAX_CHANNELS)*10)
 
 
 #include "collabtiming.h"
@@ -53,7 +53,7 @@ void CollabChannelChange( collabtimer * c, int channel )
 	setChannel = channel;
 	iSLERRX( ACCESS_ADDRESS, scanplan[channel], PHY_MODE);
 
-	if( channel == 0 )
+	if( channel == 0 || c->confidence == 0 )
 	{
 		printf( "\n" );
 	}
