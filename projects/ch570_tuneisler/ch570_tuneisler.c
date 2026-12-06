@@ -12,7 +12,7 @@
 #include "lib_rand.h"
 
 #define MAX_CHANNELS 5
-#define TARGET_CHANNEL_TIME 40000
+#define TARGET_CHANNEL_TIME 600000 // In HCLK ticks
 #define SEEDPING (TARGET_CHANNEL_TIME/100)
 
 
@@ -37,15 +37,15 @@ uint32_t CollabRandom()
 void CollabChannelChange( collabtimer * c, int channel )
 {
 	setChannel = channel;
-	iSLERRX( ACCESS_ADDRESS, channel, PHY_MODE);
+	iSLERRX( ACCESS_ADDRESS, scanplan[channel], PHY_MODE);
 }
 
 void CollabTX( collabtimer * c, int channel, uint32_t marker )
 {
 	*((uint32_t*)(adv+8)) = marker;
 	printf( "TX on %d %d\n", channel, (int)marker );
-	iSLERTX( ACCESS_ADDRESS, adv, sizeof(adv), channel, PHY_MODE);
-	iSLERRX( ACCESS_ADDRESS, setChannel, PHY_MODE);
+	iSLERTX( ACCESS_ADDRESS, adv, sizeof(adv), scanplan[channel], PHY_MODE);
+	iSLERRX( ACCESS_ADDRESS, scanplan[setChannel], PHY_MODE);
 }
 
 void RunFunction() __HIGH_CODE __attribute__((noreturn));
@@ -68,12 +68,12 @@ void RunFunction()
 					// Process data.
 					//void CollabRXEvent( collabtimer * c, uint32_t timeMarker );
 					uint32_t marker = *(uint32_t*)(frame+8);
-					printf( "RX: %d %d %d\n", (int)marker, setChannel, rssi );
+					printf( "RX: %d %d %d\n", (int)marker, scanplan[setChannel], rssi );
 					CollabRXEvent( &collab, marker );
 				}
 			}
 
-			iSLERRX(ACCESS_ADDRESS, setChannel, PHY_MODE);
+			iSLERRX(ACCESS_ADDRESS, scanplan[setChannel], PHY_MODE);
 		}
 
 		CollabUpdate( &collab, now - last );
