@@ -3,6 +3,9 @@
 #include "minichlink.h"
 #include "ch5xx.h"
 #include "chips.h"
+#include "http/cnsslclient.h"
+#include "http/cnhttpclient.h"
+#include "serial_dev.h"
 
 #define CURRENT_VERSION 540
 
@@ -12,6 +15,7 @@
 #define PROGRAMMER_TYPE_CH570    3
 #define PROGRAMMER_TYPE_ESP32    4
 #define PROGRAMMER_TYPE_SWADGE   5
+#define PROGRAMMER_TYPE_ATMEGA   6
 
 #define HAS_MCO                  (1 << 12)
 #define HAS_BLE                  (1 << 11)
@@ -25,16 +29,25 @@
 #define HAS_CH5xx_EEPROM         (1 << 1)
 #define HAS_CH5xx_SUPPORT        (1 << 0)
 
-char * programmer_name_string[6] = {
+char * programmer_name_string[7] = {
 	"Unknown programmer",
 	"ESP32S2-funprog",
 	"rv003-funprog",
 	"CH570-funprog",
 	"ESP32-funprog",
 	"ESP32S2-swadge",
+	"ATMEGA-funprog",
 };
 
 #define DETAILED_DEBUG 0
+
+enum FunprogTransport {
+  TRANSPORT_USB_HID = 0,
+  TRANSPORT_USB_VENDOR = 1,
+  TRANSPORT_WEBSOCKET = 2,
+  TRANSPORT_BLUETOOTH = 3,
+	TRANSPORT_SERIAL = 4,
+};
 
 struct ESP32ProgrammerStruct
 {
@@ -53,8 +66,13 @@ struct ESP32ProgrammerStruct
 
 	int dev_version;
 	int capabilities;
+  enum FunprogTransport transport;
+	struct cnhttpclientrequest * httpreq;
+	struct cnhttpclientresponse * httpresp;
+	serial_dev_t * serial;
 };
 
+int DefaultDelayUS( void * dev, int us );
 int ESPFlushLLCommands( void * dev );
 
 static inline int SRemain( struct ESP32ProgrammerStruct * e )
@@ -252,104 +270,214 @@ int ESPFlushLLCommands( void * dev )
 	}
 
 	if( eps->commandplace == 1 ) return 0;
-
+	
 	int r;
-	uint8_t descriptor = 0xad; // Default ID, should work on all legacy firmwares
-	int buffer_size = eps->commandbuffersize;
 
-	if( (eps->dev_version >> 8) >= 5 )
+	if( eps->transport == TRANSPORT_USB_HID )
 	{
-		if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
-		{
-			if( eps->commandplace <= 7 )
-			{
-				descriptor = 0xaa;
-				buffer_size = 8;
-			}
-			else if ( eps->commandplace <= 63 )
-			{
-				descriptor = 0xab;
-				buffer_size = 64;
-			}
-			else if ( eps->commandplace <= 78 )
-			{
-				descriptor = 0xad;
-				buffer_size = 79;
-			}
-			else if ( eps->commandplace <= 127 )
-			{
-				descriptor = 0xac;
-				buffer_size = 128;
-			}
-			else
-			{
-				descriptor = 0xae;
-				buffer_size = 264;
-			}
-		}
-		else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
-		{
-			if ( eps->commandplace <= 78 )
-			{
-				descriptor = 0xad;
-				buffer_size = 79;
-			}
-			else
-			{
-				descriptor = 0xae;
-				buffer_size = 264;
-			}
-		}
-	}
+		uint8_t descriptor = 0xad; // Default ID, should work on all legacy firmwares
+		int buffer_size = eps->commandbuffersize;
 
-	eps->commandbuffer[0] = descriptor; // Key report ID
-	memset( eps->commandbuffer + eps->commandplace, 0xff, buffer_size - eps->commandplace );
+		if( (eps->dev_version >> 8) >= 5 )
+		{
+			if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
+			{
+				if( eps->commandplace <= 7 )
+				{
+					descriptor = 0xaa;
+					buffer_size = 8;
+				}
+				else if ( eps->commandplace <= 63 )
+				{
+					descriptor = 0xab;
+					buffer_size = 64;
+				}
+				else if ( eps->commandplace <= 78 )
+				{
+					descriptor = 0xad;
+					buffer_size = 79;
+				}
+				else if ( eps->commandplace <= 127 )
+				{
+					descriptor = 0xac;
+					buffer_size = 128;
+				}
+				else
+				{
+					descriptor = 0xae;
+					buffer_size = 264;
+				}
+			}
+			else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
+			{
+				if ( eps->commandplace <= 78 )
+				{
+					descriptor = 0xad;
+					buffer_size = 79;
+				}
+				else
+				{
+					descriptor = 0xae;
+					buffer_size = 264;
+				}
+			}
+		}
+
+		eps->commandbuffer[0] = descriptor; // Key report ID
+		memset( eps->commandbuffer + eps->commandplace, 0xff, buffer_size - eps->commandplace );
 
 #if DETAILED_DEBUG
-	int i;
-	printf( "CHAL: %d", eps->commandplace );
-	for( i = 0; i < eps->commandplace+1; i++ )
-	{
-		if( ( i & 0xff ) == 0 ) printf( "\n" );
-		printf( "%02x ", eps->commandbuffer[i] );
-	}
-	printf("\n" );
+		int i;
+		printf( "CHAL: %d", eps->commandplace );
+		for( i = 0; i < eps->commandplace+1; i++ )
+		{
+			if( ( i & 0xff ) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->commandbuffer[i] );
+		}
+		printf("\n" );
 #endif
 
-	// fprintf( stderr, "Flushing commands: 0x%02x, %d\n", descriptor, eps->commandplace );
-	r = hid_send_feature_report( eps->hd, eps->commandbuffer, buffer_size );
+		// fprintf( stderr, "Flushing commands: 0x%02x, %d\n", descriptor, eps->commandplace );
+		r = hid_send_feature_report( eps->hd, eps->commandbuffer, buffer_size );
 
+		// eps->commandplace = 1;
+		if( r < 0 )
+		{
+			fprintf( stderr, "Error: Got error %d when sending hid feature report.\n", r );
+			exit( -9 );
+		}
+	retry_hid:
+		// fprintf( stderr, "replysize = %d\n", eps->replysize );
+		if( eps->replysize < 7 ) eps->replysize = 7;
+		eps->replybuffer[0] = descriptor; // Key report ID
+		if( eps->replysize > buffer_size ) buffer_size = eps->replysize + 1;
+		// r = hid_get_feature_report( eps->hd, eps->replybuffer, eps->replysize + 1 ); // This is small optimization, but it doesn't gain us much. Will try it with bigger read/write amounts and remove it if it proves insignificant.
+
+		r = hid_get_feature_report( eps->hd, eps->replybuffer, buffer_size );
+
+#if DETAILED_DEBUG
+		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
+		for( int i = 0; i < eps->replybuffer[0]; i++ )
+		{
+			if( (i % 16) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->replybuffer[i+1] );
+		}
+		printf( "\n" );
+#endif
+
+		if( eps->replybuffer[0] == 0xff ) goto retry_hid;
+		if( r < 0 )
+		{
+			fprintf( stderr, "Error: Got error %d when getting hid feature report. (Size %d/%d)\n", r, eps->commandbuffersize, eps->replybuffersize );
+			return r;
+		}
+	}
+	else if( eps->transport == TRANSPORT_WEBSOCKET )
+	{
+#if DETAILED_DEBUG
+		int i;
+		printf( "CHAL: %d", eps->commandplace );
+		for( i = 0; i < eps->commandplace+1; i++ )
+		{
+			if( ( i & 0xff ) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->commandbuffer[i] );
+		}
+		printf("\n" );
+#endif
+retry_ws:
+		r = CNHTTPClientWSSend( eps->httpresp, (const char*)eps->commandbuffer, eps->commandplace, 2 );
+		eps->commandplace = 1;
+
+		if( r < 0 )
+		{
+			fprintf( stderr, "Error: Got error %d when sending data to websocket.\n", r );
+			exit( -9 );
+		}
+
+		r = CNHTTPClientWSRecv( eps->httpresp, (char*)eps->replybuffer, eps->replybuffersize );
+		if( eps->replybuffer[0] == 0xff ) goto retry_ws;
+
+		if( r < 0 )
+		{
+			fprintf( stderr, "Error: Got error %d when receiving data from websocket.\n", r );
+			exit( -9 );
+		}
+#if DETAILED_DEBUG
+		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
+		for( int i = 0; i < eps->replybuffer[0]; i++ )
+		{
+			if( (i % 16) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->replybuffer[i+1] );
+		}
+		printf( "\n" );
+#endif
+	}
+	else if( eps->transport == TRANSPORT_SERIAL )
+	{
+		int len = eps->commandplace-1;
+		int serial_retries = 10;
+		if( len < 8 ) {
+			memset(eps->commandbuffer+len+1, 0xff, 8-len);
+			len = 8;
+		}
+		eps->commandbuffer[0] = len - 8;
+
+#if DETAILED_DEBUG
+		int i;
+		printf( "CHAL: %d", eps->commandplace );
+		for( i = 0; i < len+1; i++ )
+		{
+			if( ( i & 0xff ) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->commandbuffer[i] );
+		}
+		printf("\n" );
+#endif
+
+		serial_dev_write( eps->serial, eps->commandbuffer, len+1 );
+	retry_serial_read:
+		r = serial_dev_read( eps->serial, eps->replybuffer, 1);
+		if( r == -1 )
+		{
+			fprintf( stderr, "Failed to read len form serial\n" );
+			return -1;
+		}
+		len = eps->replybuffer[0];
+		if( !len && eps->replysize && serial_retries-- ) 
+		{
+			// fprintf(stderr, "len = %u, replysize = %u retry_serial_read\n", len, eps->replysize);
+			goto retry_serial_read;
+		}
+		r = serial_dev_read( eps->serial, eps->replybuffer+1, len);
+		if( r == -1 )
+		{
+			fprintf( stderr, "Failed to read data form serial\n" );
+			return -1;
+		}
+#if DETAILED_DEBUG
+		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
+		for( int i = 0; i < len-1; i++ )
+		{
+			if( (i % 16) == 0 ) printf( "\n" );
+			printf( "%02x ", eps->replybuffer[i+1] );
+		}
+		printf( "\n" );
+#endif
+		// serial_dev_flush_rx(eps->serial);
+	}
+	else
+	{
+		return -1;
+	}
+// #if DETAILED_DEBUG
+// 		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
+// 		for( int i = 0; i < eps->replysize; i++ )
+// 		{
+// 			if( (i % 16) == 0 ) printf( "\n" );
+// 			printf( "%02x ", eps->replybuffer[i+1] );
+// 		}
+// 		printf( "\n" );
+// #endif
 	eps->commandplace = 1;
-	if( r < 0 )
-	{
-		fprintf( stderr, "Error: Got error %d when sending hid feature report.\n", r );
-		exit( -9 );
-	}
-retry:
-	// fprintf( stderr, "replysize = %d\n", eps->replysize );
-	if( eps->replysize < 7 ) eps->replysize = 7;
-	eps->replybuffer[0] = descriptor; // Key report ID
-	if( eps->replysize > buffer_size ) buffer_size = eps->replysize + 1;
-	// r = hid_get_feature_report( eps->hd, eps->replybuffer, eps->replysize + 1 ); // This is small optimization, but it doesn't gain us much. Will try it with bigger read/write amounts and remove it if it proves insignificant.
-
-	r = hid_get_feature_report( eps->hd, eps->replybuffer, buffer_size );
-
-	#if DETAILED_DEBUG
-	printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
-	for( int i = 0; i < eps->replybuffer[0]; i++ )
-	{
-		if( (i % 16) == 0 ) printf( "\n" );
-		printf( "%02x ", eps->replybuffer[i+1] );
-	}
-	printf( "\n" );
-	#endif
-
-	if( eps->replybuffer[0] == 0xff ) goto retry;
-	if( r < 0 )
-	{
-		fprintf( stderr, "Error: Got error %d when getting hid feature report. (Size %d/%d)\n", r, eps->commandbuffersize, eps->replybuffersize );
-		return r;
-	}
 	eps->replysize = 0;
 	eps->replylen = eps->replybuffer[0] + 1; // Include the header byte.
 	return r;
@@ -405,7 +533,7 @@ int ESPWriteWord( void * dev, uint32_t address_to_write, uint32_t data )
 	return 0;
 }
 
-int DefaultDelayUS( void * dev, int us );
+
 static int ESPDelayUS( void * dev, int microseconds )
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
@@ -440,7 +568,22 @@ static int ESPWaitForDoneOp( void * dev, int ignore )
 int ESPExit( void * dev )
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
-	hid_close( eps->hd );
+	ESPFlushLLCommands( dev );
+	Write2LE( eps, 0xeffe );
+	ESPFlushLLCommands( dev );
+	if( eps->transport == TRANSPORT_USB_HID )
+	{
+		hid_close( eps->hd );
+	}
+	else if( eps->transport == TRANSPORT_SERIAL )
+	{
+		serial_dev_close( eps->serial );
+	}
+	else if( eps->transport == TRANSPORT_WEBSOCKET )
+	{
+		CNHTTPClientCleanup( eps->httpresp );
+		CNSSLShutdown();
+	}
 	free( eps );
 	return 0;
 }
@@ -1585,80 +1728,207 @@ retry:
 	return 0;
 }
 
-void * TryInit_ESP32S2CHFUN(uint32_t id)
+void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 {
-	hid_init();
-
 	struct ESP32ProgrammerStruct * eps = malloc( sizeof( struct ESP32ProgrammerStruct ) );
 	memset( eps, 0, sizeof( *eps ) );
-	hid_device * hd = hid_open( 0x303a, 0x4004, L"s2-ch32xx-pgm-v0"); // third parameter is "serial"
-	if( hd )
+	uint32_t id = 0;
+
+	if( init_hints->serial_port && strlen(init_hints->serial_port) )
 	{
-		eps->commandbuffersize = 255;
-		eps->replybuffersize = 255;
-		eps->programmer_type = PROGRAMMER_TYPE_ESP32S2;
-	}
-	else if( !!( hd = hid_open( 0x1206, 0x5D10, L"RVSWDIO003-01") ) )
-	{
-		eps->commandbuffersize = 79;
-		eps->replybuffersize = 79;
-		eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
-	}
-	else if( !!( hd = hid_open( 0x1209, 0x570f, 0) ) )
-	{
-		// Actually CH570, but close enough to 003.
-		eps->commandbuffersize = 255;
-		eps->replybuffersize = 255;
-		eps->programmer_type = PROGRAMMER_TYPE_CH570;
-	}
-	else if( !!( hd = hid_open( 0x303a, 0x4004, 0) ) ||
-	         !!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
-	{
-		eps->commandbuffersize = 79;
-		eps->replybuffersize = 79;
-	}
-	else if( !!( hd = hid_open( id>>16, id&0xFFFF, 0) ) )
-	{
-		fprintf( stderr, "VID:0x%04x, PID:0x%04x\n", id>>16, id&0xFFFF );
-		eps->commandbuffersize = 79;
-		eps->replybuffersize = 79;
-		eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
+		if( init_hints->serial_port[0] == 'u' || init_hints->serial_port[0] == 'U' )
+		{
+			eps->transport = TRANSPORT_USB_HID;
+	    id = SimpleReadNumberInt(init_hints->serial_port+2, 0x12065d10);
+		}
+		else if( init_hints->serial_port[0] == 's' || init_hints->serial_port[0] == 'S' )
+		{
+			eps->transport = TRANSPORT_SERIAL;
+		}
+		else if( init_hints->serial_port[0] == 'w' || init_hints->serial_port[0] == 'W' )
+		{
+			eps->transport = TRANSPORT_WEBSOCKET;
+		}
 	}
 	else
 	{
-		free( eps );
+		eps->transport = TRANSPORT_USB_HID;
+		id = SimpleReadNumberInt(init_hints->serial_port, 0x12065d10);
+	}
+	
+	if( eps->transport == TRANSPORT_USB_HID )
+	{
+		hid_init();
+		hid_device * hd = hid_open( 0x303a, 0x4004, L"s2-ch32xx-pgm-v0"); // third parameter is "serial"
+		if( hd )
+		{
+			eps->commandbuffersize = 255;
+			eps->replybuffersize = 255;
+			eps->programmer_type = PROGRAMMER_TYPE_ESP32S2;
+		}
+		else if( !!( hd = hid_open( 0x1206, 0x5D10, L"RVSWDIO003-01") ) )
+		{
+			eps->commandbuffersize = 79;
+			eps->replybuffersize = 79;
+			eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
+		}
+		else if( !!( hd = hid_open( 0x1209, 0x570f, 0) ) )
+		{
+			// Actually CH570, but close enough to 003.
+			eps->commandbuffersize = 255;
+			eps->replybuffersize = 255;
+			eps->programmer_type = PROGRAMMER_TYPE_CH570;
+		}
+		else if( !!( hd = hid_open( 0x303a, 0x4004, 0) ) ||
+						!!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
+		{
+			eps->commandbuffersize = 79;
+			eps->replybuffersize = 79;
+		}
+		else if( !!( hd = hid_open( id>>16, id&0xFFFF, 0) ) )
+		{
+			fprintf( stderr, "VID:0x%04x, PID:0x%04x\n", id>>16, id&0xFFFF );
+			eps->commandbuffersize = 79;
+			eps->replybuffersize = 79;
+			eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
+		}
+		else
+		{
+			free( eps );
+			return 0;
+		}
+		eps->hd = hd;
+	}
+	else if( eps->transport == TRANSPORT_WEBSOCKET )
+	{
+		char buff[256];
+		const char *p = strstr(init_hints->serial_port+2, "://");
+		sscanf(p ? p + 3 : init_hints->serial_port+2, "%255[^:/?#]", buff);
+		char * host = malloc(strlen(buff)+9);
+		sprintf(host, "ws://%s/ws", buff);
+		// fprintf(stderr, "%s\n%s\n", init_hints->serial_port+2, host);
+
+		eps->httpreq = malloc( sizeof(struct cnhttpclientrequest) );
+		memset( eps->httpreq, 0, sizeof(struct cnhttpclientrequest) );
+		eps->httpreq->URL = (const char*)host;
+		eps->httpresp = CNHTTPClientTransact( eps->httpreq );
+		// I think I would like to have a custom response from esp32 here with a maximum buffer size
+		// But this requires "CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT" option, that is missing in 5.2.5
+		// https://github.com/espressif/esp-idf/blob/master/components/esp_http_server/include/esp_http_server.h
+		// Since I would still need to rework buffer fillining in this file first, I'll leave it as is
+		// printf( "%d: %d: %s\n", eps->httpresp->code, eps->httpresp->payloadlen, eps->httpresp->payload );
+		if( eps->httpresp->code != 101 )
+		{
+			fprintf(stderr, "Failed to connect to websocket\n");
+			CNHTTPClientCleanup( eps->httpresp );
+			CNSSLShutdown();
+			free( eps->httpreq );
+			free( eps );
+			
+			return 0;
+		}
+
+		eps->commandbuffersize = 264;
+		eps->replybuffersize = 264;
+	}
+	else if( eps->transport == TRANSPORT_SERIAL )
+	{
+		const char *	serial_to_open;
+		if (init_hints && init_hints->serial_port != NULL)
+		{
+			serial_to_open = init_hints->serial_port+2;
+		}
+		else
+		{
+			return 0;
+		}
+
+		eps->serial = malloc(sizeof(serial_dev_t));
+
+		if( serial_dev_create(eps->serial, serial_to_open, 115200) )
+		{
+			fprintf( stderr, "Failed to create serial context\n" );
+			return 0;
+		}
+
+		if( serial_dev_open(eps->serial) )
+		{
+			fprintf( stderr, "Failed to open serial device: %s\n", serial_to_open );
+			return 0;
+		}
+
+		// DTR reset.
+		if( serial_dev_do_dtr_reset(eps->serial) )
+		{
+			fprintf( stderr, "Failed to DTR reset\n" );
+			return 0;
+		}
+
+		// Flush anything that might be in the RX buffer.
+		if( serial_dev_flush_rx(eps->serial) )
+		{
+			fprintf( stderr, "Failed to flush rx\n" );
+			return 0;
+		}
+
+		char init_byte = 0;
+		serial_dev_read( eps->serial, &init_byte, 1);
+		if( init_byte == '!' )
+		{
+			fprintf(stderr, "Initialized!\n");
+			eps->commandbuffersize = 264;
+			eps->replybuffersize = 264;
+			serial_dev_read( eps->serial, &init_byte, 1);
+			if( init_byte < 7 ) eps->programmer_type = init_byte;
+			else eps->programmer_type = 0;
+#if !defined(__APPLE__)
+			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32 )
+			{
+// I couldn't make switching baud rate work reliably (almost at all) on my macos vm.
+// If anyone with macos wants to fix this, please do it.
+// Switching to higher rate will make origrammer 2-3 times faster
+#if !defined(__APPLE__)
+				fprintf( stderr, "Switching to 500000 baud\n");
+				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30};
+#else
+				fprintf( stderr, "Switching to 460800 baud\n");
+				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x34, 0x36, 0x30, 0x38, 0x30, 0x30};
+#endif
+				serial_dev_write( eps->serial, cmd, sizeof(cmd) );
+				serial_dev_read( eps->serial, &init_byte, 1);
+				if( init_byte != '?' )
+				{
+					fprintf( stderr, "Failed to switch to a higher baud rate. Continuing with the default one.\n" );
+				}
+				else
+				{
+					serial_dev_write( eps->serial, "!", 1 );
+#if !defined(__APPLE__)
+					if( serial_dev_set_baud( eps->serial, 500000 ) )
+#else
+					if( serial_dev_set_baud( eps->serial, 460800 ) )
+#endif
+					{
+						fprintf( stderr, "Failed to switch to a higher baud rate\n" );
+						return 0;
+					}
+				}
+				serial_dev_flush_rx( eps->serial );
+			}
+#endif
+		}
+		else
+		{
+			return 0;
+		}
+	}
+	else
+	{
 		return 0;
 	}
-
-	eps->hd = hd;
+	
 	eps->commandplace = 1;
 	eps->dev_version = 0;
-
-	memset( &MCF, 0, sizeof( MCF ) );
-	MCF.WriteReg32 = ESPWriteReg32;
-	MCF.ReadReg32 = ESPReadReg32;
-	MCF.FlushLLCommands = ESPFlushLLCommands;
-	MCF.DelayUS = ESPDelayUS;
-	MCF.Control3v3 = ESPControl3v3;
-	MCF.Exit = ESPExit;
-	MCF.VoidHighLevelState = ESPVoidHighLevelState;
-	MCF.VendorCommand = ESPVendorCommand;
-	MCF.ResetInterface = ESPResetInterface;
-	MCF.SetupInterface = ESPSetupInterface;
-
-#if 1
-	// These are optional. Disabling these is a good mechanism to make sure the core functions still work.
-	// Comment these out to test the reference algorithm.
-	// DO NOT Comment them out piecemeal because there are state assumptions built into these functions.
-	MCF.PollTerminal = ESPPollTerminal;
-	MCF.WriteWord = ESPWriteWord;
-	MCF.ReadWord = ESPReadWord;
-	MCF.WaitForFlash = ESPWaitForFlash;
-	MCF.WaitForDoneOp = ESPWaitForDoneOp;
-	MCF.BlockWrite64 = ESPBlockWrite64;
-	MCF.ReadBinaryBlob = ESPReadBinaryBlob;
-	MCF.ReadAllCPURegisters = ESPReadAllCPURegisters;
-#endif
 
 	ESPFlushLLCommands( eps );
 
@@ -1694,6 +1964,32 @@ void * TryInit_ESP32S2CHFUN(uint32_t id)
 		fprintf( stderr, "Error. Couldn't determine programmer type/version.\n Exiting...\n" );
 		return 0;
 	}
+
+  memset( &MCF, 0, sizeof( MCF ) );
+	MCF.WriteReg32 = ESPWriteReg32;
+	MCF.ReadReg32 = ESPReadReg32;
+	MCF.FlushLLCommands = ESPFlushLLCommands;
+	MCF.DelayUS = ESPDelayUS;
+	MCF.Control3v3 = ESPControl3v3;
+	MCF.Exit = ESPExit;
+	MCF.VoidHighLevelState = ESPVoidHighLevelState;
+	MCF.VendorCommand = ESPVendorCommand;
+	MCF.ResetInterface = ESPResetInterface;
+	MCF.SetupInterface = ESPSetupInterface;
+
+#if 1
+	// These are optional. Disabling these is a good mechanism to make sure the core functions still work.
+	// Comment these out to test the reference algorithm.
+	// DO NOT Comment them out piecemeal because there are state assumptions built into these functions.
+	MCF.PollTerminal = ESPPollTerminal;
+	MCF.WriteWord = ESPWriteWord;
+	MCF.ReadWord = ESPReadWord;
+	MCF.WaitForFlash = ESPWaitForFlash;
+	MCF.WaitForDoneOp = ESPWaitForDoneOp;
+	MCF.BlockWrite64 = ESPBlockWrite64;
+	MCF.ReadBinaryBlob = ESPReadBinaryBlob;
+	MCF.ReadAllCPURegisters = ESPReadAllCPURegisters;
+#endif
 
 	if( (eps->dev_version >> 8) > 4 )
 	{

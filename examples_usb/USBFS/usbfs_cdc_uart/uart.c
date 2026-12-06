@@ -211,7 +211,7 @@ void uart_process_rx(CDC_config_t * ctx) {
 		NVIC_DisableIRQ( USB_IRQn );
 		ctx->usb_timeout = 0;
 		ctx->rxing = 1;
-		USBFS_SendACK(3, 1);
+		USBFS_SendEndpoint(3, 0);
 		ctx->zero_packet_pending = 0;
 		NVIC_EnableIRQ( USB_IRQn );
 	}
