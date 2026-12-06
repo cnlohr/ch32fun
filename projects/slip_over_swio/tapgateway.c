@@ -108,13 +108,6 @@ void * recvthread( void * v )
 
 int main()
 {
-	//system( "ip link add tapslip2 type tap 2> /dev/null" );
-	//system( "ifconfig tapslip2 up 2> /dev/null" );
-
-//	system( "nmcli connection del dummyslip" );
-//	system( "nmcli connection add type dummy ifname dummyslip ipv4.method shared con-name dummyslip" );
-//	system( "nmcli connection up dummyslip" );
-
 	const char * interface = "tapslip";
 	is_tap = 1;
 
@@ -122,24 +115,7 @@ int main()
 	{
 		struct ifreq ifr;
 		int err;
-#if 0
-		int tunsock0 = open("/dev/net/tun", O_RDWR);
-		if(tunsock0 == -1) {
-		    perror("tapdev: tapdev_init: open");
-		    exit(1);
-		}
-		memset(&ifr, 0, sizeof(ifr));
-		int err;
-		ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
 
-		strncpy(ifr.ifr_name, "tapslip2", IFNAMSIZ);
-		if( (err = ioctl(tunsock0, TUNSETIFF, (void *) &ifr)) < 0 ) {
-			printf( "Can't tunsock0 this[1]\n" );
-		    close(tunsock0);
-		    return err;
-		}
-
-#endif
 		tunsock = open("/dev/net/tun", O_RDWR);
 		if(tunsock == -1) {
 		    perror("tapdev: tapdev_init: open");
