@@ -41,7 +41,7 @@ uint32_t scanplan[MAX_CHANNELS] = {
 // This section may be uninitialized, so we manually copy our initial data into it at runtime.
 ISLER_BUF_ATTR uint8_t adv[256];
 
-uint8_t lastRSSI[MAX_CHANNELS];
+int8_t lastRSSI[MAX_CHANNELS];
 int setChannel;
 collabtimer collab;
 
