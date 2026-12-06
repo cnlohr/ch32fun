@@ -508,7 +508,7 @@ keep_going:
 				int isinatty = isatty( fileno(stdout) );
 #endif
 #endif
-				uint32_t appendword = 0;
+				uint64_t appendword = 0;
 				do
 				{
 					uint8_t buffer[256];
@@ -578,12 +578,12 @@ keep_going:
 						if( appendword == 0 )
 						{
 							int i;
-							for( i = 0; i < 3; i++ )
+							for( i = 0; i < 7; i++ )
 							{
 								if( isinatty )
 								{
 									if( !IsKBHit() ) break;
-									appendword |= ReadKBByte() << (i*8+8);
+									appendword |= ((uint64_t)ReadKBByte()) << (i*8+8);
 								}
 								else
 								{
@@ -598,7 +598,7 @@ keep_going:
 									uint8_t c;
 									int r = read(STDIN_FILENO, &c, 1 );
 									if( r <= 0 ) break;
-									appendword |= c << (i*8+8);
+									appendword |= ((uint64_t)c) << (i*8+8);
 								}
 							}
 
@@ -614,7 +614,7 @@ keep_going:
 								appendword |= i+4; // Will go into DATA0.
 						}
 #endif
-						int r = MCF.PollTerminal( dev, buffer, sizeof( buffer ), appendword, 0 );
+						int r = MCF.PollTerminal( dev, buffer, sizeof( buffer ), appendword, appendword>>32 );
 #if TERMINAL_INPUT_BUFFER
 						if( (nice_terminal > 0) && ( r == -1 || r == 0 ) && update > 0 )
 						{
