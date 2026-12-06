@@ -1362,7 +1362,6 @@ int sfhip_accept_packet( sfhip * hip, sfhip_phy_packet_mtu * data, int length )
 			uint32_t destaddy;
 		} HIPPACK16 * pse = ip_payload - 12;
 
-		sfhip_address * pseudoheader = ip_payload - 12;
 		if ( hlen < 20 )
 		{
 			pse->sourceaddy = iph->source_address;

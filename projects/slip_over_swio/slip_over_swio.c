@@ -24,17 +24,17 @@ sfhip hip = {
 	.need_to_discover = 1, // start w/ DHCP DISCOVER
 };
 
-static sfhip_phy_packet_mtu scratchTX __attribute__( ( aligned( 4 ) ) );
-static uint8_t stagingRX[SFHIP_MTU];
+static uint8_t stagingRX[SFHIP_MTU]; // For packet actively coming in.
+static sfhip_phy_packet_mtu scratchRX __attribute__( ( aligned( 4 ) ) );  // When packet is received, pass off to here, to pass into sfhip.
+static sfhip_phy_packet_mtu scratchTX __attribute__( ( aligned( 4 ) ) );  // Packet SFHIP is actively sending.
 static int handleRX;
-static sfhip_phy_packet_mtu scratchRX __attribute__( ( aligned( 4 ) ) );
 
 const char http_response[] = "HTTP/1.1 200 OK\r\n"
 							 "Content-Type: text/plain\r\n"
-							 "Content-Length: 22\r\n"
+							 "Content-Length: 222\r\n"
 							 "Connection: close\r\n"
 							 "\r\n"
-							 "Hello from CH32V003!\r\n";
+							 "Hello from CH32V003!\r\n\r\n";
 
 // track which sockets have already sent their HTTP response
 static bool response_sent[SFHIP_TCP_SOCKETS] = { false };
@@ -61,10 +61,37 @@ sfhip_length_or_tcp_code sfhip_tcp_event(
 	// if we received data and haven't sent our response yet, send it now
 	if ( ip_payload_length > 0 && !response_sent[sockno] )
 	{
+		// The world's worst HTTP server.  And it's unsafe!
+
 		response_sent[sockno] = true;
 		int response_len = sizeof( http_response ) - 1; // -1 to exclude null term
+
+		uint8_t url[32];
+		int urllen = 0;
+		{
+			char * urlst = (char*)ip_payload + 4;
+			int i;
+			for( i = 0; i < sizeof(url)-1; i++ )
+			{
+				char c = *(urlst++);
+				if( c == ' ' ) break;
+				url[i] = c;
+			}
+			urllen = i;
+			url[i] = 0;
+		}
+
+		// Copy URL in at end.
+		// Please note this is unsafe.
+		memcpy( ip_payload, http_response, sizeof( http_response ) - 1 );
+		memcpy( ip_payload + sizeof( http_response ) - 1, url,  urllen );
+		memset( ip_payload + urllen + sizeof( http_response ) - 1, '.', 200 - urllen );
+		// I pad out the rest so we don't have to rewrite content-length
+
+		response_len = sizeof( http_response ) - 1 + 200;
+
 		if ( response_len > max_out_payload ) response_len = max_out_payload;
-		memcpy( ip_payload, http_response, response_len );
+
 		// DEBUGPRINT( "." ); // debug: dot per request
 		return response_len;
 	}
@@ -96,7 +123,7 @@ void handle_debug_input( int numbytes, uint8_t * data )
 	{
 		uint8_t c = *(data++);
 
-		if( ppl >= SFHIP_MTU ) { escape = 2; }
+		if( ppl >= SFHIP_MTU && c != 0xc0 ) { escape = 2; }
 
 		if( escape == 0 )
 		{
@@ -107,8 +134,11 @@ void handle_debug_input( int numbytes, uint8_t * data )
 			else if( c == 0xc0 )
 			{
 				// EOP!
-				memcpy( &scratchRX, stagingRX, ppl );
-				handleRX = ppl;
+				if( !handleRX )
+				{
+					memcpy( &scratchRX, stagingRX, ppl );
+					handleRX = ppl;
+				}
 				ppl = 0;
 			}
 			else
@@ -145,12 +175,8 @@ void handle_debug_input( int numbytes, uint8_t * data )
 
 int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 {
-	// Force packet to be in tx scratch.
-	if( data != (sfhip_phy_packet*)&scratchTX )
-	{
-		memcpy( &scratchTX, data, length );
-		data = (sfhip_phy_packet*)&scratchTX;
-	}
+	// Normally data is scratchTX, but this is not required.
+
 	uint8_t * d = (uint8_t*)data;
 	uint8_t * dend = d + length;
 	char buf[8];
@@ -185,7 +211,7 @@ int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 		// Check to flush buf.
 		if( bp >= 7 )
 		{
-			_write( 0, buf, bp );
+			_write( 0, buf, bp ); // Chunk data into 7 byte chunks, since that's the most efficient comms over swio.
 			bp = 0;
 		}
 	}
@@ -201,17 +227,16 @@ int main( void )
 {
 	SystemInit();
 
-//	eth_get_mac_address( (uint8_t *)&hip.self_mac );
-	((uint32_t*)&hip.self_mac.mac[0])[0] =  ESIG->UNIID2;
-	((uint16_t*)&hip.self_mac.mac[0])[2] =  ESIG->UNIID1>>16;
-	hip.self_mac.mac[0] = (hip.self_mac.mac[0] & 0xfc) | 2; // Locally administered.
+	// Create mac address from ESIG.
+	((uint32_t*)&hip.self_mac.mac[0])[0] = ESIG->UNIID2;
+	((uint16_t*)&hip.self_mac.mac[0])[2] = ESIG->UNIID1>>16;
+	hip.self_mac.mac[0] = (hip.self_mac.mac[0] & 0xfc) | 2; // Force locally administered.
 
 	// Need to printf.
 	//DEBUGPRINT( "\xff\xff\xff\xff\xff\xff******* MAC: %02x:%02x:%02x:%02x:%02x:%02x\n\xc0", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
 	//	hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
 
 	const uint32_t ticks_per_ms = Ticks_from_Ms( 1 );
-	const uint32_t ticks_per_poll = Ticks_from_Ms( 100 );
 	uint32_t tick_time = SysTick->CNT;
 
 	while ( 1 )
