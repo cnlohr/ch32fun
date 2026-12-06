@@ -1,6 +1,13 @@
 /*
 
- Tuning assistant, flash two ch570's with this, let them sync up, then tune your RF, maximizing your signal.
+ Tuning assistant, flash two ch570's with this, let them sync up,
+ then tune your RF, maximizing your signal.  Well, exploring what
+ you can do with your RX path.
+
+ Both sides printf current RSSI on all received channels.
+
+ Recommended usage: 
+  # make clean all monitor | dyngraph -l 10
 
 */
 
@@ -101,35 +108,6 @@ void RunFunction()
 	}
 }
 
-#if 0
-void incoming_frame_handler() {
-	// The chip stores the incoming frame in LLE_BUF, defined in extralibs/iSLER.h
-	uint8_t *frame = (uint8_t*)LLE_BUF;
-	int rssi = iSLERRSSI();
-
-	// The first two bytes of the frame are metadata with PDU and length
-	printf("RSSI:%d PDU:%d len:%d MAC:", rssi, frame[0], frame[1]);
-	
-	for(int i = 7; i > 2; i--) {
-		printf("%02x:", frame[i]);
-	}
-	printf("%02x data:", frame[2]);
-	for(int i = 8; i < frame[1] +2; i++) {
-		printf("%02x ", frame[i]);
-	}
-	printf("\n");
-
-	// advertise reception of a FindMy frame
-	if(REPORT_ALL || (frame[8] == 0x1e && frame[10] == 0x4c)) {
-		adv[sizeof(adv) -2] = hex_lut[(frame[7] >> 4)];
-		adv[sizeof(adv) -1] = hex_lut[(frame[7] & 0xf)];
-		for(int c = 0; c < sizeof(adv_channels); c++) {
-			Frame_TX(ACCESS_ADDRESS, adv, sizeof(adv), adv_channels[c], PHY_MODE);
-		}
-	}
-}
-#endif
-
 int main()
 {
 	SystemInit();
@@ -147,21 +125,4 @@ int main()
 	memcpy(adv, adv_data, sizeof(adv_data));
 
 	RunFunction();
-#if 0
-collab
-
-	while(1) {
-
-		collabtimer * c = timers + i;
-		CollabUpdate( c, dtSub );
-
-		// now listen for frames on channel 37 on bed6. When the RF subsystem
-		// detects and finalizes one, "rx_ready" in iSLER.h is set true
-		iSLERRX(ACCESS_ADDRESS, 37, PHY_MODE);
-		while(!rx_ready);
-
-		// we stepped over !rx_ready so we got a frame
-		incoming_frame_handler();
-	}
-#endif
 }
