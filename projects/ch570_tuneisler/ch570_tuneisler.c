@@ -11,10 +11,18 @@
 #define RANDOM_STRENGTH 2
 #include "lib_rand.h"
 
-#define MAX_CHANNELS 5
+//#define MAX_CHANNELS 5
+//uint32_t scanplan[MAX_CHANNELS] = { 0, 8, 17, 27, 36 };
+#define MAX_CHANNELS 40
+uint32_t scanplan[MAX_CHANNELS] = {
+	37, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 38,
+	11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+	22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+	33, 34, 35, 36, 39 };
+
 #define TARGET_CHANNEL_TIME 60000 // In HCLK ticks
 #define SEEDPING (TARGET_CHANNEL_TIME/100)
-#define NOM_GOOD_CONF ((MAX_CHANNELS)*30)
+#define NOM_GOOD_CONF ((MAX_CHANNELS)*3)
 
 
 #include "collabtiming.h"
@@ -25,7 +33,7 @@
 // On some chips, the iSLER buffer needs to be in a special section of memory.
 // This section may be uninitialized, so we manually copy our initial data into it at runtime.
 ISLER_BUF_ATTR uint8_t adv[256];
-uint32_t scanplan[MAX_CHANNELS] = { 0, 8, 17, 27, 36 };
+
 uint8_t lastRSSI[MAX_CHANNELS];
 int setChannel;
 collabtimer collab;
