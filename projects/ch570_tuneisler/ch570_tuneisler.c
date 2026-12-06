@@ -27,14 +27,14 @@ uint32_t scanplan[MAX_CHANNELS] = {
 	22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
 	33, 34, 35, 36, 39 };
 
-#define TARGET_CHANNEL_TIME 70000 // In HCLK ticks
-#define SEEDPING (TARGET_CHANNEL_TIME/100)
+#define TARGET_CHANNEL_TIME 40000 // In HCLK ticks
+#define SEEDPING (TARGET_CHANNEL_TIME/1000)
 #define NOM_GOOD_CONF ((MAX_CHANNELS)*10)
 
 
 #include "collabtiming.h"
 
-#define PHY_MODE       PHY_1M
+#define PHY_MODE       PHY_2M
 #define ACCESS_ADDRESS 0x8E89BED6 // the "BED6" address for BLE advertisements
 
 // On some chips, the iSLER buffer needs to be in a special section of memory.
