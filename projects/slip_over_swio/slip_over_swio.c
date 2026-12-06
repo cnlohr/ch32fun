@@ -1,13 +1,15 @@
 #include "ch32fun.h"
 #include <stdio.h>
 
-#define SFHIP_WARN( x... ) printf( x )
-#define DEBUGPRINT( x... ) printf( x )
+#define SFHIP_WARN( x... ) 
+	//printf( x )
+#define DEBUGPRINT( x... ) 
+	//printf( x )
 
 #define SFHIP_IMPLEMENTATION
 #define HIP_PHY_HEADER_LENGTH_BYTES 0
 #define SFHIP_TCP_SOCKETS 4
-#define SFHIP_MTU 600
+#define SFHIP_MTU 536
 
 #include "sfhip.h"
 
@@ -23,6 +25,8 @@ sfhip hip = {
 };
 
 static sfhip_phy_packet_mtu scratchTX __attribute__( ( aligned( 4 ) ) );
+static uint8_t stagingRX[SFHIP_MTU];
+static int handleRX;
 static sfhip_phy_packet_mtu scratchRX __attribute__( ( aligned( 4 ) ) );
 
 const char http_response[] = "HTTP/1.1 200 OK\r\n"
@@ -37,8 +41,8 @@ static bool response_sent[SFHIP_TCP_SOCKETS] = { false };
 
 void sfhip_got_dhcp_lease( sfhip *hip, sfhip_address addr )
 {
-	uint32_t ip = HIPNTOHL( addr );
-	//DEBUGPRINT( "\nGot IP: %lu.%lu.%lu.%lu\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
+	//uint32_t ip = HIPNTOHL( addr );
+	//printf( "\xff\xff\xff\xff\xff\xff******* \nGot IP: %lu.%lu.%lu.%lu\n\xc0", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
 	//DEBUGPRINT( "HTTP server ready at http://%lu.%lu.%lu.%lu/\n\n", ( ip >> 24 ) & 0xFF, ( ip >> 16 ) & 0xFF, ( ip >> 8 ) & 0xFF, ip & 0xFF );
 }
 
@@ -80,11 +84,10 @@ void sfhip_tcp_socket_closed( sfhip *hip, int sockno )
 
 /////////////////////////////////////////////////////////////////////////////////////
 // SLIP PHY
-int ptkfrct = 0;
-int last = 0;
+
 void handle_debug_input( int numbytes, uint8_t * data )
 {
-	uint8_t * p = (uint8_t*)&scratchRX;
+	uint8_t * p = (uint8_t*)stagingRX;
 	static uint32_t ppl = 0;
 	static int escape = 0;
 
@@ -97,20 +100,34 @@ void handle_debug_input( int numbytes, uint8_t * data )
 
 		if( escape == 0 )
 		{
-			if( c == 0xdb ) escape = 1;
+			if( c == 0xdb )
+			{
+				escape = 1;
+			}
 			else if( c == 0xc0 )
 			{
 				// EOP!
-				sfhip_accept_packet( &hip, &scratchRX, ppl );
+				memcpy( &scratchRX, stagingRX, ppl );
+				handleRX = ppl;
 				ppl = 0;
 			}
 			else
+			{
 				p[ppl++] = c;
+			}
 		}
 		else if( escape == 1 )
 		{
-			if( c == 0xDC ) { p[ppl++] = 0xC0; escape = 0; } //END
-			else if( c == 0xDD ) { p[ppl++] = 0xDB; escape = 0; } //ESC
+			if( c == 0xDC )
+			{
+				p[ppl++] = 0xC0;
+				escape = 0;
+			}
+			else if( c == 0xDD )
+			{
+				p[ppl++] = 0xDB;
+				escape = 0;
+			}
 			else escape = 2;
 		}
 		else if( escape == 2 )
@@ -123,24 +140,19 @@ void handle_debug_input( int numbytes, uint8_t * data )
 			}
 		}
 
-		if( c == 0xc0 )
-		{
-		}
 	}
-	last = data[0];
 }
 
 int sfhip_send_packet( sfhip *hip, sfhip_phy_packet *data, int length )
 {
 	// Force packet to be in tx scratch.
-	if( data != &scratchTX )
+	if( data != (sfhip_phy_packet*)&scratchTX )
 	{
 		memcpy( &scratchTX, data, length );
-		data = &scratchTX;
+		data = (sfhip_phy_packet*)&scratchTX;
 	}
 	uint8_t * d = (uint8_t*)data;
 	uint8_t * dend = d + length;
-	int i;
 	char buf[8];
 	int bp = 0;
 	int esc = 0;
@@ -195,13 +207,12 @@ int main( void )
 	hip.self_mac.mac[0] = (hip.self_mac.mac[0] & 0xfc) | 2; // Locally administered.
 
 	// Need to printf.
-	DEBUGPRINT( "MAC: %02x:%02x:%02x:%02x:%02x:%02x\n", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
-		hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
+	//DEBUGPRINT( "\xff\xff\xff\xff\xff\xff******* MAC: %02x:%02x:%02x:%02x:%02x:%02x\n\xc0", hip.self_mac.mac[0], hip.self_mac.mac[1], hip.self_mac.mac[2],
+	//	hip.self_mac.mac[3], hip.self_mac.mac[4], hip.self_mac.mac[5] );
 
 	const uint32_t ticks_per_ms = Ticks_from_Ms( 1 );
 	const uint32_t ticks_per_poll = Ticks_from_Ms( 100 );
 	uint32_t tick_time = SysTick->CNT;
-	uint32_t poll_time = SysTick->CNT;
 
 	while ( 1 )
 	{
@@ -212,12 +223,13 @@ int main( void )
 			sfhip_tick( &hip, &scratchTX, 1 );
 			tick_time = now + ticks_per_ms;
 		}
-//			printf( "\xff\xff\xff\xff\xff\xff*******LEASE CON %d\xc0", dhcp_ack_lease_time, dhcp_ack_lease_time );
 
-		// poll PHY for link status changes
-		if ( TimeElapsed32( now, poll_time ) > 0 )
+
+		if( handleRX )
 		{
-			poll_time = now + ticks_per_poll;
+			//printf( "\xff\xff\xff\xff\xff\xff******* %d [%02x %02x]  \xc0", handleRX, ((uint8_t*)&scratchRX)[0], ((uint8_t*)&scratchRX)[1] );
+			sfhip_accept_packet( &hip, &scratchRX, handleRX );
+			handleRX = 0;
 		}
 
 		poll_input();

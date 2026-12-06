@@ -54,13 +54,13 @@ void * recvthread( void * v )
 			exit( -2 );
 		}
 
-		fprintf( stderr, "PC->SLIP: %d\n", data_size );
+		//fprintf( stderr, "PC->SLIP: %d\n", data_size );
 
 #if 1
 		uint8_t * d = (uint8_t*)buffer;
 		uint8_t * dend = d + data_size;
 		int i;
-		uint8_t buf[8];
+		uint8_t buf[8192];
 		int bp = 0;
 		int esc = 0;
 		for( ; d != dend; )
@@ -90,14 +90,16 @@ void * recvthread( void * v )
 			}
 
 			// Check to flush buf.
-			if( bp >= 7 )
+			if( bp >= 8191 )
 			{
 				//fprintf( stderr, "WRITE OUT AT (PC->Device) %d  %02x%02x%02x%02x%02x%02x%02x\n", bp, buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6] );
-				write( STDOUT_FILENO, buf, bp );
+				//write( STDOUT_FILENO, buf, bp );
+				fprintf( stderr, "Socket overrun\n" );
 				bp = 0;
 			}
 		}
 		buf[bp++] = 0xc0;
+		//fprintf( stderr, "WRITE AT %d (from %d)\n", bp, data_size );
 		write( STDOUT_FILENO, buf, bp );
 		//fprintf( stderr, "WRITE OUT AT (PC->Device) %d %02x%02x%02x%02x%02x%02x%02x\n", bp, buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6] );
 #endif
@@ -320,7 +322,7 @@ sa.sll_halen = 0;
 				}
 				else
 					rs = send( sock_raw, ethframebuffer, ethbufferplace, MSG_NOSIGNAL );
-				fprintf( stderr, "Sending (%d) -> %d (%d)\n", ethbufferplace, rs, is_tap );
+				//fprintf( stderr, "Sending (%d) -> %d (%d)\n", ethbufferplace, rs, is_tap );
 				ethbufferplace = 0;
 			}
 
