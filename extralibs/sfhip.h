@@ -792,8 +792,7 @@ int sfhip_dhcp_handle( sfhip * hip,
 
 	int sent = 0;
 
-	if ( dhcp_type == 2 && dhcp_offer_router && dhcp_offer_mask &&
-	     d->your_client_address )
+	if ( dhcp_type == 2 && d->your_client_address )
 	{
 		hip->need_to_discover = false;
 		hip->tries_before_discover = 0;
@@ -803,16 +802,16 @@ int sfhip_dhcp_handle( sfhip * hip,
 
 		sfhip_got_dhcp_lease( hip, hip->ip );
 
-		// printf( "IP   " HIPIPSTR "\nMASK " HIPIPSTR "\nGATE " HIPIPSTR "\n",
-		//	 HIPIPV( hip->ip ), HIPIPV( hip->mask ), HIPIPV( hip->gateway ) );
-
-		// Properly request.  Immediately.
-		sent = sfhip_dhcp_client_request( hip, original_packet );
+		// Properly request (Generally optional).
+		if( dhcp_ack_lease_time == 0)
+		{
+			sent = sfhip_dhcp_client_request( hip, original_packet );
+		}
 	}
 
-	if ( dhcp_type == 5 )
+	if ( dhcp_type == 5 || dhcp_ack_lease_time != 0 )
 	{
-		// Lease is confirmed.
+		// Lease is confirmed (optional)
 
 		// 2 hours (default lease time)
 		if ( dhcp_ack_lease_time == 0 )
