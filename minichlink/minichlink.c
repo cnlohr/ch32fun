@@ -503,7 +503,7 @@ keep_going:
 #endif
 #else // TERMINAL_INPUT_BUFFER
 #if defined(WINDOWS) || defined(WIN32) || defined(_WIN32)
-				int isinatty = true; // Windows doesn't care.
+				int isinatty = 1; // Windows doesn't care.
 #else
 				int isinatty = isatty( fileno(stdout) );
 #endif
@@ -588,6 +588,9 @@ keep_going:
 								else
 								{
 									// Not a TTY.
+#if defined(WINDOWS) || defined(WIN32) || defined(_WIN32)
+									// TODO: How does Windows handle non-tty terminals with non-blocking access?
+#else
 									static int in_nonblock = 0;
 									if( !in_nonblock )
 									{
@@ -595,6 +598,7 @@ keep_going:
 										fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
 										in_nonblock = 1;
 									}
+#endif
 									uint8_t c;
 									int r = read(STDIN_FILENO, &c, 1 );
 									if( r <= 0 ) break;
