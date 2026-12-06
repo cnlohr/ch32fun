@@ -14,6 +14,7 @@
 #define MAX_CHANNELS 5
 #define TARGET_CHANNEL_TIME 60000 // In HCLK ticks
 #define SEEDPING (TARGET_CHANNEL_TIME/100)
+#define NOM_GOOD_CONF ((MAX_CHANNELS)*30)
 
 
 #include "collabtiming.h"
@@ -37,18 +38,15 @@ uint32_t CollabRandom()
 
 void CollabChannelChange( collabtimer * c, int channel )
 {
+	char cts[12];
+	int l = sprintf( cts, "%d ", lastRSSI[setChannel] );
+	_write( 0, cts, l );
+
 	setChannel = channel;
 	iSLERRX( ACCESS_ADDRESS, scanplan[channel], PHY_MODE);
 
 	if( channel == 0 )
 	{
-		int i;
-		char cts[12];
-		for( i = 0; i < MAX_CHANNELS; i++ )
-		{
-			int l = sprintf( cts, "%d ", lastRSSI[i] );
-			_write( 0, cts, l );
-		}
 		printf( "\n" );
 	}
 }

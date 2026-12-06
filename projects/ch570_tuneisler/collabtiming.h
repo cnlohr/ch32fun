@@ -40,7 +40,11 @@ void CollabRXEvent( collabtimer * c, uint32_t timeMarker );
 // General observations:
 //  Snookering reduces synch time by more than a factor of 2.
 //  NOM_GOOD_CONF (max_cnanels*2) is slower than *3 in every factor I can find.
-#define NOM_GOOD_CONF ((MAX_CHANNELS)*3)
+
+#ifndef NOM_GOOD_CONF
+	#define NOM_GOOD_CONF ((MAX_CHANNELS)*3)
+#endif
+
 #define TUNE 0.5
 
 
