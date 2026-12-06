@@ -8,7 +8,6 @@
 #include <string.h>
 #include <stdlib.h>
 #include <getopt.h>
-#include <fcntl.h>
 #include "cmdserver.h"
 #include "terminalhelp.h"
 #include "minichlink.h"
@@ -22,6 +21,7 @@ extern int isatty(int);
 void Sleep(uint32_t dwMilliseconds);
 #endif
 #else
+#include <fcntl.h>
 #include <pwd.h>
 #include <unistd.h>
 #include <grp.h>
