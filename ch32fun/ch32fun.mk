@@ -26,6 +26,8 @@ else ifneq ($(shell $(WHICH) riscv-none-elf-gcc 2>$(NULLDEV)),)
 	PREFIX_DEFAULT:=riscv-none-elf
 else ifneq ($(shell $(WHICH) riscv64-linux-gnu-gcc 2>$(NULLDEV)),)
 	PREFIX_DEFAULT:=riscv64-linux-gnu
+else ifneq ($(shell $(WHICH) riscv32-pico-elf-gcc 2>$(NULLDEV)),)
+	PREFIX_DEFAULT:=riscv32-pico-elf
 else ifeq ($(OS_NAME),netbsd)
 	# assume using pkgsrc/cross/riscv64-none-elf-gcc and
 	# pkgsrc/cross/riscv64-none-elf-binutils
