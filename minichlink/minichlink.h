@@ -114,6 +114,7 @@ struct ProgrammerStructBase
 };
 
 #define MAX_FLASH_SECTORS 262144
+#define CH32V4X7_ERASE_SIZE 4096 // smallest erase on CH32V407/CH32V467
 
 enum RiscVChip {
 	CHIP_UNKNOWN = 0x00,
