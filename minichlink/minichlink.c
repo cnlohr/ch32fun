@@ -1601,6 +1601,12 @@ static int DefaultDetermineChipType( void * dev )
 				}
 				chip_id_address = 0x1ffff704; // Maybe wrong, will have to check
 			}
+			else if( masked_id == 0x46700000 ) // CH32V407 0x4672xxxx, CH32V467 0x4675xxxx
+			{
+				iss->target_chip = &ch32v4x7;
+				chip_id_address = 0x1ffff704;
+				flash_size_address = 0; // ESIG reports 576K, all 992K is usable
+			}
 
 			if( masked_id2 == 0x64100500 )
 			{
@@ -2084,6 +2090,27 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 	int is_flash = IsAddressFlash( address_to_write );
 
 	if( blob_size == 0 ) return 0;
+
+	// CH32V4x7 erases whole 4K sectors (see DefaultErase), so widen the write to
+	// whole sectors and keep what is already in flash around the image.
+	if( iss->target_chip == &ch32v4x7 && ( address_to_write & 0xff000000 ) == 0x08000000 )
+	{
+		uint32_t start = address_to_write & ~( CH32V4X7_ERASE_SIZE - 1 );
+		uint32_t end = ( address_to_write + blob_size + CH32V4X7_ERASE_SIZE - 1 ) & ~( CH32V4X7_ERASE_SIZE - 1 );
+		if( start != address_to_write || end != address_to_write + blob_size )
+		{
+			uint8_t * sectors = malloc( end - start );
+			if( !sectors ) return -1;
+			ret = MCF.ReadBinaryBlob( dev, start, end - start, sectors );
+			if( !ret )
+			{
+				memcpy( sectors + ( address_to_write - start ), blob, blob_size );
+				ret = DefaultWriteBinaryBlob( dev, start, end - start, sectors );
+			}
+			free( sectors );
+			return ret;
+		}
+	}
 
 	if( is_flash && !iss->flash_unlocked )
 	{
@@ -2613,6 +2640,35 @@ int DefaultErase( void * dev, uint32_t address, uint32_t length, int type )
 	{
 		if( ( rw = InternalUnlockFlash( dev, iss ) ) )
 			return rw;
+	}
+
+	// CH32V4x7 has no 256 byte fast page erase (FLASH_CTLR bit 17 is reserved),
+	// so erase whole 4K sectors with PER instead.
+	if( type == 0 && iss->target_chip == &ch32v4x7 )
+	{
+		uint32_t chunk_to_erase = address & ~( CH32V4X7_ERASE_SIZE - 1 );
+		while( chunk_to_erase < address + length )
+		{
+			if( MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PER_Set ) ) goto flashoperr;
+			if( MCF.WriteWord( dev, (intptr_t)&FLASH->ADDR, chunk_to_erase ) ) goto flashoperr;
+			if( MCF.PrepForLongOp ) MCF.PrepForLongOp( dev );
+			if( MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PER_Set | CR_STRT_Set ) ) goto flashoperr;
+			if( MCF.WaitForFlash && MCF.WaitForFlash( dev ) ) goto flashoperr;
+			// Mark every page in the sector erased, so the page write loop does
+			// not erase the sector again partway through.
+			if( ( chunk_to_erase & 0xff000000 ) == 0x08000000 )
+			{
+				uint32_t page;
+				for( page = chunk_to_erase; page < chunk_to_erase + CH32V4X7_ERASE_SIZE; page += iss->sector_size )
+				{
+					int sector = ( page & 0x00ffffff ) / iss->sector_size;
+					if( sector < MAX_FLASH_SECTORS ) iss->flash_sector_status[sector] = 1;
+				}
+			}
+			chunk_to_erase += CH32V4X7_ERASE_SIZE;
+		}
+		MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, 0 );
+		return 0;
 	}
 
 	/* Workaround for Ch32H41x differently sized (but very fast) erase */
