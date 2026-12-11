@@ -346,6 +346,7 @@ int ESPFlushLLCommands( void * dev )
 			fprintf( stderr, "Error: Got error %d when sending hid feature report.\n", r );
 			exit( -9 );
 		}
+
 	retry_hid:
 		// fprintf( stderr, "replysize = %d\n", eps->replysize );
 		if( eps->replysize < 7 ) eps->replysize = 7;
