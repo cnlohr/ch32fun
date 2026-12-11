@@ -37,6 +37,21 @@
 		while(!rx_ready);
 		// Receive packet code.
 
+	Note about access addresses:
+		* The value must not be the access address for any existing LL
+			connection on this device.
+		* The value must not be the access address for any enabled
+			periodic advertising train.
+		* The value must have no more than six successive 1s or 0s.
+		* The value must not be the access address for any advertising
+			channel packets.
+		* The value must not be a sequence that differs from the access
+			address of advertising physical channel packets by only 1 bit.
+		* All four octets for the value must not be equal.
+		* The value must have a minimum of two transitions in the most
+			significant 6 bits.
+		Source: https://www.mathworks.com/help/bluetooth/ug/bluetooth-packet-structure.html
+
 */
 
 // 2025-12-25 function rename.
