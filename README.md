@@ -50,6 +50,8 @@ You can just try out the debugprintf project, or call SetupDebugPrintf(); and pr
 
 Via gdbserver built into minichlink!  It works with `gdb-multiarch` as well as in Visual Studio Code 
 
+With `gdb-multiarch`, run `set osabi none` before connecting (`make gdbclient` and the examples do): it otherwise treats the ELF as a Linux program and single-steps by setting breakpoints, which on these chips means rewriting a flash page for every step.
+
 ## Building and Flashing
 
 ```

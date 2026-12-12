@@ -17,6 +17,11 @@
 					"description": "Enable pretty-printing for gdb",
 					"text": "-enable-pretty-printing",
 					"ignoreFailures": true
+				},
+				{
+					"description": "Bare-metal target: single-step with the debug module, not with breakpoints",
+					"text": "set osabi none",
+					"ignoreFailures": true
 				}
 			],
 			"svdPath": "${workspaceFolder}/../../misc/CH32V003xx.svd", // extension 'Peripheral Viewer' by mcu-debug (cortex-debug)
