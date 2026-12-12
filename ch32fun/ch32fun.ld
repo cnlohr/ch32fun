@@ -28,6 +28,10 @@ MEMORY
 		FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 128K
 		EXT (rx) : ORIGIN = 0x08020000, LENGTH = 352K
 		RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 64K
+	#elif MCU_PACKAGE == 4
+		FLASH (rx) : ORIGIN = 0x00000000, LENGTH = 128K
+		EXT (rx) : ORIGIN = 0x08020000, LENGTH = 96K
+		RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 64K
 	#else
 		#error "Unknown MCU package"
 	#endif
