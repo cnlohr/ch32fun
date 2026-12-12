@@ -498,6 +498,7 @@ static int DetermineChipTypeAndSectorInfo( struct SWIOState * iss, uint8_t * rep
 				case 0x303:
 				case 0x305:
 				case 0x307:
+				case 0x317:
 					iss->target_chip_type = CHIP_CH32V30x;
 					iss->sectorsize = 256;
 					break;
