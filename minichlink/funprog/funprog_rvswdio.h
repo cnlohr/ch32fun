@@ -149,9 +149,15 @@ extern int ch5xx_write_flash_using_microblob(struct SWIOState * iss, uint32_t st
 #define DMSHDWCFGR     0x7E
 
 #ifndef __CH32V00x_H
+#ifndef FLASH_STATR_WRPRTERR
 #define FLASH_STATR_WRPRTERR       ((uint32_t)0x00000010)
+#endif
+#ifndef CR_PAGE_PG
 #define CR_PAGE_PG                 ((uint32_t)0x00010000)
+#endif
+#ifndef CR_BUF_LOAD
 #define CR_BUF_LOAD                ((uint32_t)0x00040000)
+#endif
 #ifndef FLASH_CTLR_MER
 #define FLASH_CTLR_MER             ((uint16_t)0x0004)     /* Mass Erase */
 #endif
