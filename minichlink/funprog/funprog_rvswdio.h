@@ -60,6 +60,10 @@ enum ProtocolSpeed {
 	PROTOCOL_SPEED_CUSTOM = 3,
 };
 
+#ifndef FUNPROG_SWIO_ADDITIONAL_STATE
+#define FUNPROG_SWIO_ADDITIONAL_STATE
+#endif
+
 struct SWIOState
 {
 	// Set these before calling any functions
@@ -69,6 +73,8 @@ struct SWIOState
 	int opmode; // 0 for undefined, 1 for SWIO, 2 for SWD
 	enum RiscVChip target_chip_type;
 	int sectorsize;
+
+	FUNPROG_SWIO_ADDITIONAL_STATE
 
 	// Zero the rest of the structure.
 	uint32_t statetag;
