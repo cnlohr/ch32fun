@@ -563,6 +563,31 @@ void LLE_IRQHandler() {
 }
 
 void iSLERDevInit(uint8_t TxPower) {
+#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+	// AUTO uses two delays per turnaround. The odd words have no reliable
+	// power-on values, and a debugger reset can preserve earlier settings.
+#ifdef CH591_CH592
+	const uint32_t rx_to_tx = (TxPower & 0x80) ? 132 : 140;
+	LL->LL5  = rx_to_tx; // scanner RX to TX
+	LL->LL7  = 118;
+	LL->LL9  = 140;      // scanner TX to RX
+	LL->LL11 = 110;
+	LL->LL13 = 140;      // advertiser TX to RX
+	LL->LL15 = 110;
+	LL->LL17 = rx_to_tx; // advertiser RX to TX
+	LL->LL19 = 118;
+#else
+	LL->LL5  = 100;
+	LL->LL7  = 110;
+	LL->LL9  = 100;
+	LL->LL11 = 100;
+	LL->LL13 = 100;
+	LL->LL15 = 100;
+	LL->LL17 = 100;
+	LL->LL19 = 110;
+#endif
+#endif
+
 #ifdef CH571_CH573
 	// Flipped from blob nomenclature so LLE_BUF is RX on all chips
 	DMA->DMA4 = (uint32_t)LLE_BUF2;
@@ -659,8 +684,10 @@ void iSLERSetMode(uint16_t mode) {
 	}
 #ifdef CH582_CH583
 	mode = (mode == 0) ? 0x80 : mode;
-#elif !defined(CH32V208)
-	mode |= 0x30000;
+#elif (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+	// Bits 16 and 17 are needed for AUTO. Don't truncate them in mode.
+	LL->CTRL_MOD = (uint32_t)mode | 0x30000u;
+	return;
 #endif
 #endif // ! CH571_CH573
 	LL->CTRL_MOD = mode;
