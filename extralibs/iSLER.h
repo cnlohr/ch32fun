@@ -567,14 +567,13 @@ void iSLERDevInit(uint8_t TxPower) {
 	// AUTO uses two delays per turnaround. The odd words have no reliable
 	// power-on values, and a debugger reset can preserve earlier settings.
 #ifdef CH591_CH592
-	const uint32_t rx_to_tx = (TxPower & 0x80) ? 132 : 140;
-	LL->LL5  = rx_to_tx; // scanner RX to TX
+	LL->LL5  = 140;      // scanner RX to TX
 	LL->LL7  = 118;
 	LL->LL9  = 140;      // scanner TX to RX
 	LL->LL11 = 110;
 	LL->LL13 = 140;      // advertiser TX to RX
 	LL->LL15 = 110;
-	LL->LL17 = rx_to_tx; // advertiser RX to TX
+	LL->LL17 = 140;      // advertiser RX to TX
 	LL->LL19 = 118;
 #else
 	LL->LL5  = 100;
