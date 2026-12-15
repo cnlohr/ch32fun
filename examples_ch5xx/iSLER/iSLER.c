@@ -61,10 +61,10 @@ void incoming_frame_handler() {
 
 	// advertise reception of a FindMy frame
 	if(REPORT_ALL || (frame[8] == 0x1e && frame[10] == 0x4c)) {
-		adv[sizeof(adv) -2] = hex_lut[(frame[7] >> 4)];
-		adv[sizeof(adv) -1] = hex_lut[(frame[7] & 0xf)];
+		adv[sizeof(adv_data) -2] = hex_lut[(frame[7] >> 4)];
+		adv[sizeof(adv_data) -1] = hex_lut[(frame[7] & 0xf)];
 		for(int c = 0; c < sizeof(adv_channels); c++) {
-			Frame_TX(ACCESS_ADDRESS, adv, sizeof(adv), adv_channels[c], PHY_MODE);
+			Frame_TX(ACCESS_ADDRESS, adv, sizeof(adv_data), adv_channels[c], PHY_MODE);
 		}
 	}
 }
@@ -84,7 +84,7 @@ int main()
 
 	// send out a first RX:?? advertisement to show we are alive
 	for(int c = 0; c < sizeof(adv_channels); c++) {
-		iSLERTX(ACCESS_ADDRESS, adv, sizeof(adv), adv_channels[c], PHY_MODE);
+		iSLERTX(ACCESS_ADDRESS, adv, sizeof(adv_data), adv_channels[c], PHY_MODE);
 	}
 
 	while(1) {
