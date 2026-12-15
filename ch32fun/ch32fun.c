@@ -1310,8 +1310,9 @@ void __ITCM setup_cache( void ) {
 "	beqz a7, 3f\n"
 	"li a0, 0x1000003\n\
 	csrw 0xbc2, a0\n"
-	"li a0, 0x0\n\
-	csrw 0xBD0, a0\n" // supposed to clear cache, clearly not doing it
+	// Invalidate the whole ICache (a reset keeps stale lines). 0x4 = from index 0 to end.
+	"li a0, 0x4\n\
+	csrw 0xBD0, a0\n"
 	"li a0, 0x1000001\n\
 	csrw 0xbc2, a0\n"
 "3:"
