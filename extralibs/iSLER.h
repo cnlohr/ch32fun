@@ -54,6 +54,13 @@
 
 */
 
+// Experimental CH592 startup profile. Enable explicitly in funconfig.h.
+// This changes system power settings. Select once at boot, before interrupts,
+// and power-cycle before changing profiles. The dBm rating is nominal.
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(FUNCONF_ISLER_CH592_HIGH_POWER) && FUNCONF_ISLER_CH592_HIGH_POWER
+#define ISLER_CH592_POWER_9_DBM 0xbfu
+#endif
+
 // 2025-12-25 function rename.
 #define RFCoreInit iSLERInit
 #define Frame_TX   iSLERTX
@@ -577,6 +584,18 @@ void iSLERDevInit(uint8_t TxPower) {
 	DMA->DMA0 |= 0x20;
 #endif
 
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(ISLER_CH592_POWER_9_DBM)
+	const int high_power = TxPower == ISLER_CH592_POWER_9_DBM;
+	if(high_power) {
+		// WCH CH592 HAL startup masks. Keep the other system settings.
+		SYS_SAFE_ACCESS(
+			R32_MISC_CTRL |= 6u << 6;
+			R32_POWER_MANAG |= 1u << 20;
+		);
+		RF->RF18 |= 1u << 31;
+	}
+#endif
+
 #ifdef CH570_CH572
 	LL->LL21 = 0;
 	LL->LLINT_EN = 0x16000f;
@@ -626,6 +645,19 @@ void iSLERDevInit(uint8_t TxPower) {
 	BB->CTRL_TX = (BB->CTRL_TX & 0x81ffffff) | (TxPower & 0x3f) << 0x19;
 	uint32_t uVar3 = 0x1000000;
 	uint32_t uVar4 = RF->RF23 & 0xf8ffffff;
+	uint32_t bb15 = 0x2020c;
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(ISLER_CH592_POWER_9_DBM)
+	if(high_power) {
+		// Leave RF23[26:24] at 1, as in the lowest power range.
+		BB->CTRL_TX |= 1u << 31;
+
+		// BB15 adds 4 us before the preamble. Start TX eight half-us
+		// ticks earlier for scan requests and responses respectively.
+		bb15 = 0x20210;
+		LL->LL5 = 132;
+		LL->LL17 = 132;
+	} else
+#endif
 	if(TxPower < 29) { // ch585: 27
 		/* uVar3 and uVar4 are initialized properly already */
 	}
@@ -640,7 +672,7 @@ void iSLERDevInit(uint8_t TxPower) {
 		uVar3 = 0x7000000;
 	}
 	RF->RF23 = uVar4 | uVar3;
-	BB->BB15 = 0x2020c; // ch584/5
+	BB->BB15 = bb15;
 	BB->BB4 = (BB->BB4 & 0xffffffc0) | 0xe;
 #endif
 
