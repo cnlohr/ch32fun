@@ -174,7 +174,9 @@ static void receive_control(const byte *p,unsigned n)
     }
 }
 
-static void apply_updates(void)
+// Run parameter updates and TX preparation outside the radio turnaround.
+// Avoid copying these paths into SRAM when LTO inlines small functions.
+static __attribute__((noinline)) void apply_updates(void)
 {
     Link *l=&link_state;
     iSLERBleLink *c=&l->conn.link;
@@ -203,7 +205,7 @@ typedef struct {
 } Frame;
 static ISLER_BUF_ATTR Frame frame[2];
 
-static void prepare_frame(unsigned sn)
+static __attribute__((noinline)) void prepare_frame(unsigned sn)
 {
     Link *l=&link_state;
     Frame *f=&frame[sn];
@@ -240,7 +242,9 @@ static int authenticate(byte *p,int fresh)
     return 1;
 }
 
-static void deliver(const byte *p)
+// The radio has stopped before delivery. Keep LL and ATT dispatch in
+// flash even under LTO instead of inlining them into the RAM turnaround.
+static __attribute__((noinline)) void deliver(const byte *p)
 {
     unsigned llid=p[0]&3;
     if (llid==3) receive_control(p+2,p[1]);

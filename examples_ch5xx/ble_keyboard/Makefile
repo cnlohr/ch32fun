@@ -5,7 +5,10 @@ else
 PYTHON ?= python3
 endif
 TARGET := ble_keyboard
-TARGET_MCU := CH592
+TARGET_MCU ?= CH592
+ifeq ($(filter CH572 CH592,$(TARGET_MCU)),)
+$(error Specify TARGET_MCU=CH572 or TARGET_MCU=CH592)
+endif
 CH32FUN := ../../ch32fun
 CACHE := runs/p256
 ADDITIONAL_C_FILES := $(CACHE)/p256-m.c
@@ -29,10 +32,14 @@ deps:
 	$(PYTHON) -B prepare.py
 $(CACHE)/p256-m.c: deps
 test: deps
+	cc -std=c11 -Wall -Wextra -Werror -O2 test_window.c -o runs/test_window
+	runs/test_window
 	cc -std=c11 -Wall -Wextra -Werror -O2 -I../../extralibs test_channels.c -o runs/test_channels
 	runs/test_channels
 	cc -std=c11 -Wall -Wextra -Werror -O2 -DBOND_STORE_BASE=0x6e000 -DBOND_REFUSE_DAMAGED test_keyboard.c -o runs/open_store_test
 	runs/open_store_test
+	cc -std=c11 -Wall -Wextra -Werror -O2 -DBOND_STORE_BASE=0x3a000 -DBOND_REFUSE_DAMAGED test_keyboard.c -o runs/572_store_test
+	runs/572_store_test
 	cc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I$(CACHE) -I../../extralibs test.c $(CACHE)/p256-m.c -o runs/open_test
 	runs/open_test
 	$(PYTHON) -B test_hid_check.py

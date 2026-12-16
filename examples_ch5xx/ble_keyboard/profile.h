@@ -16,7 +16,7 @@ typedef struct { uint16_t uuid; byte len; const byte *data; } Attr;
 static const Attr attrs[]={
     {0,0,0},
     SERVICE(0x1800),
-    CHAR(3,2,0x2a00), {0x2a00,12,(const byte *)"CH32fun Open"},
+    CHAR(3,2,0x2a00), {0x2a00,12,(const byte *)KEY_NAME},
     CHAR(5,2,0x2a01), FIXED(0x2a01,0xc1,3),
     SERVICE(0x1801),
     CHAR(8,0x20,0x2a05), {0x2a05,0,0}, {0x2902,1,&profile.changed},

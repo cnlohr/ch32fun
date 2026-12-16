@@ -18,7 +18,7 @@ for suffix,digest in (("c","f546b6e993e268dd2fa464c68b740f708498d480c1f74aa1bbda
         raise ValueError(f"{name} hash mismatch")
     if suffix=="c":
         data=data.replace(b'#include "mbedtls/platform_util.h"\n#include "psa/crypto.h"',b'''
-/* Local adaptation for CH592F. Yield to radio while computing the shared secret. */
+/* Local adaptation for the keyboard. Yield to radio while computing the shared secret. */
 #define MBEDTLS_PSA_P256M_DRIVER_ENABLED
 extern void service_radio(void);
 extern int psa_generate_random(unsigned char *, size_t);

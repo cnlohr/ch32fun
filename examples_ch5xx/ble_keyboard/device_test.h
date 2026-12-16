@@ -1,4 +1,4 @@
-/* Standalone CH592F loopback. No radio, UART input, or physical NV use. */
+/* Standalone keyboard loopback. No radio, UART input, or physical NV use. */
 #define persist fake_persist
 #define assert(test) do { if (!(test)) { printf("error assertion %u\n",__LINE__); stop("test failed"); } } while (0)
 #define puts(text) printf("open %s\n",text)
@@ -16,7 +16,9 @@ int main(void)
 {
     SystemInit();
     serial_init();
-    printf("\nopen CH592F test\n");
+    stack_init();
+    printf("\nopen " KEY_CHIP " test\n");
+    crypto_selftest();
     byte data[31]={0},key[16]={0},iv[8]={0};
     seed_rng((byte[32]){1});
     assert(ccm(key,iv,1,1,2,data,27,0));
@@ -29,6 +31,7 @@ int main(void)
     assert(!p256_gen_keypair(sk,pk));
     printf("open keygen us=%u maximum yield gap us=%u\n",(unsigned)((NOW()-t)/60),(unsigned)(max_gap/60));
     exercise_link();
+    stack_report();
     printf("open selftest passed\n");
     for (;;) {}
 }

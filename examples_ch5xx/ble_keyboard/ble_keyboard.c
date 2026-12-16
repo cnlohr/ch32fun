@@ -1,5 +1,6 @@
-/* CH592F open LE Secure Connections keyboard, no WCH stack or ISP archive. */
+/* CH572 and CH592F open LE Secure Connections keyboard, no WCH stack or ISP archive. */
 #include "port.h"
+#include "stack_check.h"
 #ifdef DEVICE_TEST
 #include "device_test.h"
 #else
@@ -7,9 +8,37 @@
 #include "security.h"
 #include "profile.h"
 #include "controller.h"
+#include "rx_window.h"
 
 static unsigned active,changes,phase,last_reason;
 static uint32_t last_status;
+static RxWindow plan;
+static struct {
+    unsigned normal,recovery,peak_us,arm_us,skipped,timeouts,bad_crc;
+    unsigned prep_us,slip_us,setup_us,miss_arm_us,format_us;
+} windows;
+
+// Run after the radio has stopped. All maxima are per connection.
+static __attribute__((noinline)) void rx_timing(uint32_t prep,uint32_t slip,
+                                                uint32_t setup,int missed)
+{
+    unsigned arm=(slip+setup+59)/60;
+    if (arm>windows.arm_us) windows.arm_us=arm;
+    if (missed && arm>windows.miss_arm_us) windows.miss_arm_us=arm;
+    prep=(prep+59)/60;
+    slip=(slip+59)/60;
+    setup=(setup+59)/60;
+    if (prep>windows.prep_us) windows.prep_us=prep;
+    if (slip>windows.slip_us) windows.slip_us=slip;
+    if (setup>windows.setup_us) windows.setup_us=setup;
+}
+
+static void schedule_rx(void)
+{
+    Link *l=&link_state;
+    plan=rx_plan(l->conn.link.sca,l->conn.link.interval,l->anchor,l->last,
+                 l->window,l->started);
+}
 static void trace(unsigned kind,unsigned value)
 {
     if (kind==1 && value<32) changes|=1u<<value;
@@ -19,14 +48,14 @@ static void trace(unsigned kind,unsigned value)
 
 static void status(void)
 {
-    printf("state link=%u enc=%u auth=%u bonds=%u notify=%u ready=%u sc=%u store=%u\n",
+    printf("state link=%u enc=%u auth=%u bonds=%u notify=%u ready=%u sc=%u store=%u" KEY_STATE "\n",
            active,!!encrypted,!!secure(),id.bonded,!!subscribed(),!!ready(),!!secure(),nv.ok);
     last_status=NOW();
 }
 
 static void input(void)
 {
-    while (R8_UART0_RFC) sm_digit(R8_UART0_RBR);
+    while (KEY_UART_RFC) sm_digit(KEY_UART_RBR);
 }
 
 static __HIGH_CODE void radio_event(void)
@@ -35,22 +64,36 @@ static __HIGH_CODE void radio_event(void)
     iSLERBleLink *c=&l->conn.link;
     if ((uint32_t)(NOW()-l->last)>US(c->timeout*10000u) ||
         (!l->started && l->event>=6)) { closed=1; return; }
+    uint32_t entered=NOW();
     unsigned ch=l->conn.csa2 ? iSLERBleChannel2(c,l->event) : iSLERBleNextChannel(c,&l->unmapped);
     unsigned candidate=l->seq.sn^l->pending;
     prepare_frame(candidate);
     if (closed) return;
-    uint32_t start=l->anchor-US(900);
+    uint32_t start=l->anchor-US(plan.lead);
+    uint32_t finish=l->anchor+l->window+US(plan.tail);
+    uint32_t prepared=NOW();
     while ((int32_t)(NOW()-start)<0) {}
-    if ((int32_t)(NOW()-l->anchor)<(int32_t)(l->window+US(200))) {
+    if (plan.recovery) ++windows.recovery;
+    else ++windows.normal;
+    uint32_t configure=NOW();
+    if ((int32_t)(configure-l->anchor)<(int32_t)(l->window+US(200))) {
         iSLERBleSaved saved;
         iSLERBleBegin(&saved,ch,frame[candidate].data);
         BB->ACCESSADDRESS1=c->access;
         BB->CRCINIT1=c->crc;
+#ifdef CH570_CH572
+        // The CH572 has separate access and CRC settings for the two directions.
+        BB->ACCESSADDRESS2=c->access;
+        BB->CRCINIT2=c->crc;
+#endif
         iSLERLinkRX();
-        unsigned result=iSLERBleWait(l->window+US(2200));
+        uint32_t armed=NOW();
+        int32_t budget=(int32_t)(finish-armed);
+        unsigned result=budget>0 ? iSLERBleWait((unsigned)budget) : 0;
         uint32_t end=NOW();
         byte *p=(byte *)LLE_BUF;
-        if (result==4 && iSLERBleCRC() && (p[0]&3) && p[1]<=31 &&
+        int valid=result==4 && iSLERBleCRC();
+        if (valid && (p[0]&3) && p[1]<=31 &&
             (p[1] ? (l->stage<AWAIT_START ? p[1]<=27 : p[1]>=5) : (p[0]&3)==1) &&
             (l->pending || ((p[0]>>2)&1)==l->seq.sn)) {
             // The turnaround only selects an already staged packet and its
@@ -78,7 +121,13 @@ static __HIGH_CODE void radio_event(void)
             }
             if (f->start) l->stage=AWAIT_START;
             l->pending=l->started=1;
-            l->anchor=end-US((10+wire)*8);
+            uint32_t measured=end-US((10+wire)*8);
+            if (!plan.recovery) {
+                int32_t error=(int32_t)(measured-l->anchor);
+                unsigned us=((unsigned)(error<0 ? -error : error)+59)/60;
+                if (us>windows.peak_us) windows.peak_us=us;
+            }
+            l->anchor=measured;
             l->window=0;
             l->last=end;
             ++l->hits;
@@ -87,31 +136,62 @@ static __HIGH_CODE void radio_event(void)
         } else {
             iSLERBleEnd(&saved);
             ++l->miss;
-            if (result==4) ++l->crc;
+            if (result==4) {
+                ++l->crc;
+                if (!valid) ++windows.bad_crc;
+            } else if (!result) ++windows.timeouts;
         }
-    } else ++l->miss;
+        rx_timing(prepared-entered,configure-start,armed-configure,!result);
+    } else {
+        ++l->miss;
+        ++windows.skipped;
+    }
     ++l->event;
     l->anchor+=US(c->interval*1250);
     apply_updates();
+    schedule_rx();
 }
 
 void service_radio(void)
 {
     if (active && !closed) {
-        if ((int32_t)(NOW()-link_state.anchor)>=-(int32_t)US(2600)) radio_event();
+        if ((int32_t)(NOW()-link_state.anchor)>=-(int32_t)US(plan.early)) radio_event();
         drain_uart();
     }
 }
 
-static void diagnostics(void)
+// The CH572 took over 7 ms to format every diagnostic at once. Produce
+// one part per visit to the foreground loop. Capture both counter lines
+// at the same event, even if the radio runs between their UART writes.
+enum { SUMMARY, WINDOW, NOTIFY, DETAILS, DONE };
+static void diagnostics(unsigned part)
 {
+    static unsigned counts[8];
     Link *l=&link_state;
-    printf("pair state=%u ll=%u ctl=%x reason=%u\n",sm.phase,l->stage,changes,last_reason);
-    printf("notify queued=%u ack=%u rx=%u miss=%u crc=%u dup=%u late=%u cancelled=%u\n",
-           l->deliveries,l->acks,l->hits,l->miss,l->crc,l->dup,l->late,l->cancelled);
-    printf("hid mode=%u suspended=%u leds=%u commits=%u last_us=%u max_us=%u\n",
-           profile.mode,profile.suspended,profile.leds,
-           save_time.commits,save_time.last_us,save_time.max_us);
+    switch (part) {
+    case SUMMARY:
+        printf("pair state=%u ll=%u ctl=%x reason=%u\n",sm.phase,l->stage,changes,last_reason);
+        break;
+    case WINDOW:
+        memcpy(counts,(unsigned[]){l->deliveries,l->acks,l->hits,l->miss,l->crc,
+                                   l->dup,l->late,l->cancelled},sizeof counts);
+        printf("window interval=%u sca=%u lead=%u normal=%u recovery=%u peak=%u arm=%u skip=%u timeout=%u badcrc=%u"
+               " prep=%u slip=%u setup=%u lost=%u\n",
+               l->conn.link.interval,l->conn.link.sca,plan.lead,windows.normal,windows.recovery,
+               windows.peak_us,windows.arm_us,windows.skipped,windows.timeouts,windows.bad_crc,
+               windows.prep_us,windows.slip_us,windows.setup_us,windows.miss_arm_us);
+        break;
+    case NOTIFY:
+        printf("notify queued=%u ack=%u rx=%u miss=%u crc=%u dup=%u late=%u cancelled=%u\n",
+               counts[0],counts[1],counts[2],counts[3],counts[4],counts[5],counts[6],counts[7]);
+        break;
+    case DETAILS:
+        stack_report();
+        printf("hid mode=%u suspended=%u leds=%u commits=%u last_us=%u max_us=%u format_us=%u\n",
+               profile.mode,profile.suspended,profile.leds,
+               save_time.commits,save_time.last_us,save_time.max_us,windows.format_us);
+        break;
+    }
 }
 
 static void connected(iSLERBleIncoming *conn,uint32_t end)
@@ -126,15 +206,17 @@ static void connected(iSLERBleIncoming *conn,uint32_t end)
     l->last=l->start=end;
     l->anchor=end+US((1+conn->link.offset)*1250);
     l->window=US(conn->link.window*1250);
+    memset(&windows,0,sizeof windows);
+    schedule_rx();
     sm_start(conn->random,conn->initiator);
     active=async_uart=1;
     closed=changes=last_reason=phase=0;
     uint32_t sample=end,progress=end;
-    unsigned announce=1;
+    unsigned announce=1,part=DONE;
     while (!closed) {
         service_radio();
         if (closed) break;
-        if ((int32_t)(l->anchor-NOW())<(int32_t)US(2900)) continue;
+        if ((int32_t)(l->anchor-NOW())<(int32_t)US(plan.early+300)) continue;
         input();
         if (l->sm_len) {
             byte p[65];
@@ -156,7 +238,7 @@ static void connected(iSLERBleIncoming *conn,uint32_t end)
         }
         if (NOW()-sample>US(5000)) {
             sample=NOW();
-            button_sample(!funDigitalRead(PB22));
+            button_sample(!funDigitalRead(KEY_PIN));
         }
         // Skip diagnostics when the foreground is busy.
         if (q_in-q_out<64 && (int32_t)(l->anchor-NOW())>(int32_t)US(2500)) {
@@ -166,16 +248,23 @@ static void connected(iSLERBleIncoming *conn,uint32_t end)
             } else if (phase!=sm.phase) {
                 phase=sm.phase;
                 printf("pair state=%u ll=%u ctl=%x reason=%u\n",phase,l->stage,changes,last_reason);
-            } else if (NOW()-last_status>US(1500000)) {
-                status();
-                diagnostics();
+            } else if ((int32_t)(l->anchor-NOW())>(int32_t)US(plan.early+4000) &&
+                       (part!=DONE || NOW()-last_status>US(1500000))) {
+                uint32_t begin=NOW();
+                if (part==DONE) {
+                    status();
+                    part=SUMMARY;
+                }
+                diagnostics(part++);
+                unsigned us=(NOW()-begin+59)/60;
+                if (us>windows.format_us) windows.format_us=us;
             }
         }
     }
     active=0;
     flush_uart();
     printf("disconnected reason=%u\n",closed);
-    diagnostics();
+    for (unsigned i=SUMMARY;i<DONE;++i) diagnostics(i);
     wipe(l,sizeof *l);
     wipe(frame,sizeof frame);
     wipe(&sm,sizeof sm);
@@ -186,7 +275,8 @@ static __HIGH_CODE uint32_t advertise(unsigned ch,iSLERBleIncoming *conn)
 {
     static ISLER_BUF_ATTR byte adv[44]={0x60,33,0,0,0,0,0,0,
         2,1,6,3,0x19,0xc1,3,5,3,0x12,0x18,0x0f,0x18,
-        13,9,'C','H','3','2','f','u','n',' ','O','p','e','n'};
+        13,9};
+    memcpy(adv+23,KEY_NAME,12);
     static ISLER_BUF_ATTR byte rsp[24]={0x44,12,0,0,0,0,0,0,5,0x12,12,0,24,0};
     memcpy(adv+2,id.address,6);
     memcpy(rsp+2,id.address,6);
@@ -217,13 +307,14 @@ int main(void)
 {
     SystemInit();
     serial_init();
-    printf("\nopen CH592F\n");
+    stack_init();
+    printf("\nopen " KEY_CHIP "\n");
     power_on();
     printf("started bonds=%u\n",id.bonded);
     iSLERInit(LL_TX_POWER_MINUS_10_DBM);
     for (;;) {
         security_init();
-        printf("advertising CH32fun Open\n");
+        printf("advertising " KEY_NAME "\n");
         status();
         iSLERBleIncoming conn;
         uint32_t end=0;
