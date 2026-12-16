@@ -1708,11 +1708,15 @@ chip_identified:
 				return -3;
 			}
 
-			if( iss->target_chip_type == CHIP_CH570 )
+			// Use the detected family. target_chip_type is assigned below.
+			if( iss->target_chip->family_id == CHIP_CH570 )
 			{
 				uint32_t options;
-				MCF.ReadWord( dev, 0x40001058, &options );
-				if( (options&0x800000) || (options&0x200000) ) read_protection = 1;
+				if( MCF.ReadWord( dev, 0x40001058, &options ) )
+					return -1;
+				read_protection = !!(options & 0x200000);
+				fprintf( stderr, "Flash operations: %s\n",
+					(options & 0x800000) ? "prohibited" : "allowed" );
 			}
 			else if( read_protection == 0 )
 			{
