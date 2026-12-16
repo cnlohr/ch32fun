@@ -1,4 +1,4 @@
-"""Build and read back CH592F or CH572 keyboard firmware. Never store keys or entropy on disk."""
+"""Build and read back CH570D, CH572 or CH592F keyboard firmware. Never store keys or entropy on disk."""
 import argparse
 from contextlib import nullcontext
 import csv
@@ -18,9 +18,10 @@ import hid_check
 HERE=Path(__file__).resolve().parent
 
 
-def check_link(out,image,board):
+def check_link(out,image,board,target="ble_keyboard"):
     """Check the actual linker inputs, including archives selected by the linker."""
-    link_map=(HERE/"ble_keyboard.map").read_text()
+    link_map=(HERE/(target+".map")).read_text()
+    elf=HERE/(target+".elf")
     if re.search(r"vendor-sdk|lib(?:ch5\w*ble\w*|isp5\w*)\.a",link_map,re.IGNORECASE):
         raise RuntimeError("vendor SDK input in open firmware")
     for row in link_map.splitlines():
@@ -28,14 +29,14 @@ def check_link(out,image,board):
             if archive!="libgcc.a":
                 raise RuntimeError("unexpected archive "+archive)
     prefix=os.environ.get("PREFIX","riscv-none-elf")
-    size=subprocess.check_output([prefix+"-size","-A",HERE/"ble_keyboard.elf"],text=True)
+    size=subprocess.check_output([prefix+"-size","-A",elf],text=True)
     sections={m[1]:int(m[2]) for m in re.finditer(r"^(\.\w+)\s+(\d+)\s+",size,re.M)}
     footprint={name:sections[name] for name in (".highcode",".data",".bss")}
     footprint["ram_without_stack"]=sum(footprint.values())
     with tempfile.TemporaryDirectory() as tmp:
         expected=Path(tmp)/"firmware.bin"
         subprocess.run([prefix+"-objcopy","-R",".storage","-O","binary",
-                        HERE/"ble_keyboard.elf",expected],check=True)
+                        elf,expected],check=True)
         if expected.read_bytes()!=image:
             raise ValueError("application binary differs from linked ELF")
     footprint["flash"]=len(image)
@@ -44,18 +45,23 @@ def check_link(out,image,board):
     (out/"link.map").write_text(link_map)
 
 
-def boot(uart,testing=False,allow_seed=True,require_bond=False,board=fixture.CH592):
+def boot(uart,testing=False,allow_seed=True,require_bond=False,board=fixture.CH592,probe_test=False,rf20=False):
+    suffix=" test probe2" if probe_test else (" test" if testing else "")
     deadline=time.monotonic()+(100 if testing else 20)
-    first=restored=False
+    first=restored=filtered=software_aes=False
     while time.monotonic()<deadline:
         line=fixture.read_line(uart)
         if line.startswith("open CH"):
-            first=line==board.banner+(" test" if testing else "")
-            restored=False
+            first=line==board.banner+suffix
+            restored=filtered=software_aes=False
         if not first:
             continue
         if line.startswith(("error ","open ","advertising ","PASS ","started ")):
             print(line,flush=True)
+        if line.startswith("open filter "):
+            filtered=fixture.check_filter(line,board)
+        if line=="open software AES CCM ok":
+            software_aes=True
         if line=="started bonds=1":
             restored=True
         if require_bond and line in ("started bonds=0","passkey requested"):
@@ -68,6 +74,13 @@ def boot(uart,testing=False,allow_seed=True,require_bond=False,board=fixture.CH5
             if uart.write(b"\xd8"+secrets.token_bytes(32))!=33:
                 raise OSError("short provisioning write")
         if line==("open selftest passed" if testing else "advertising "+board.name):
+            if board==fixture.CH570 and not probe_test and not software_aes:
+                raise RuntimeError("missing CH570D software AES self-test")
+            # Probe attachment can also release the previous image from reset.
+            # Never accept its advertising banner as evidence of the new trim.
+            if rf20 and not filtered:
+                first=False
+                continue
             if require_bond and not restored:
                 raise RuntimeError("missing bond confirmation before advertising")
             return
@@ -101,7 +114,7 @@ def verify_identity(probe,board):
         print("PASS same unpaired device address on all three channels across reset")
 
 
-def verify_power(probe,seconds,board):
+def verify_power(probe,seconds,board,rf20=False):
     """Toggle only the identified WCH-LinkE's 3.3 V output. No debugger reset."""
     import serial
     port=fixture.target(probe)
@@ -124,25 +137,43 @@ def verify_power(probe,seconds,board):
             finally:
                 power("-k3","on.log")
         end=time.monotonic()+seconds
-        booted=restored=False
+        booted=restored=filtered=False
         while time.monotonic()<end:
             line=fixture.read_line(uart)
             if line.startswith("open CH"):
                 booted=line==board.banner
-                restored=False
+                restored=filtered=False
+            if booted and line.startswith("open filter "):
+                filtered=fixture.check_filter(line,board)
+                print(line,flush=True)
             if line.startswith("error ") or line in ("passkey requested","started bonds=0","open seed required"):
                 raise RuntimeError("no authenticated reconnect after power cycle")
             if line=="started bonds=1" and booted:
                 restored=True
                 print(f"{board.model} booted with one bond",flush=True)
             if line==ready and restored and fixture.mac_keyboard(name):
+                if rf20 and not filtered:
+                    raise RuntimeError("missing RF20 after power cycle")
                 print(line)
                 print("PASS WCH-LinkE 3.3 V cycle, SC reconnect and macOS HID enumeration")
                 return
         raise TimeoutError("could not verify boot, bond and reconnect after power toggle")
 
 
-def check_link_run(probe,seconds,out=None,board=fixture.CH592):
+def save_sample(out,file,elapsed,sample):
+    with (out/file).open("a",newline="") as detail:
+        rows=csv.writer(detail)
+        if not detail.tell():
+            rows.writerow(["elapsed_ms",*sample])
+        rows.writerow([elapsed,*sample.values()])
+
+
+WINDOW_FIELDS="interval sca lead normal recovery peak arm skip timeout badcrc prep slip setup lost".split()
+SLEEP_FIELDS="wfi ll24 ll25 fallback slept_ms late_us".split()
+LINK_PASS="PASS continuous SC connection. Deltas for queued, ack, rx, miss, crc, dup, late, cancelled"
+
+
+def check_link_run(probe,seconds,out=None,board=fixture.CH592,packets=10000,require_sleep=False,observer=None):
     """Observe one uninterrupted ready connection, counting link PDUs, not keys."""
     import serial
     ready=board.ready
@@ -151,9 +182,12 @@ def check_link_run(probe,seconds,out=None,board=fixture.CH592):
     start=last_sample=time.monotonic()
     until=start+seconds
     baseline=prev=None
-    window_fields="interval sca lead normal recovery peak arm skip timeout badcrc prep slip setup lost".split()
+    window_fields=WINDOW_FIELDS
     window_re=re.compile("window "+" ".join(k+"=([0-9]+)" for k in window_fields))
     window=previous_window=None
+    sleep_fields=SLEEP_FIELDS
+    sleep_re=re.compile("sleep "+" ".join(k+"=([0-9]+)" for k in sleep_fields))
+    sleep=previous_sleep=first_sleep=None
     confirmed=False
     log=(out/"counters.csv").open("x",newline="") if out else nullcontext()
     with log as stream, serial.Serial(fixture.target(probe),115200,timeout=.4,exclusive=True) as uart:
@@ -164,6 +198,8 @@ def check_link_run(probe,seconds,out=None,board=fixture.CH592):
         while time.monotonic()<until:
             line=fixture.read_line(uart)
             stamp=time.monotonic()
+            if observer is not None:
+                observer(line,round((stamp-start)*1000))
             if stamp-last_sample>5:
                 raise TimeoutError("Missing fresh UART status and notification counters")
             if line.startswith(("disconnected","started ","connected","open CH","advertising ",
@@ -172,8 +208,15 @@ def check_link_run(probe,seconds,out=None,board=fixture.CH592):
             if line.startswith("state "):
                 if line!=ready:
                     raise RuntimeError("link no longer ready")
-                window=None
+                if confirmed and require_sleep:
+                    raise RuntimeError("incomplete UART report")
+                window=sleep=None
                 confirmed=True
+            if confirmed and line.startswith("sleep "):
+                match=sleep_re.fullmatch(line)
+                if not match or sleep is not None or window is not None:
+                    raise RuntimeError("invalid sleep counters")
+                sleep=dict(zip(sleep_fields,map(int,match.groups())))
             if confirmed and line.startswith("window "):
                 match=window_re.fullmatch(line)
                 if not match or window is not None:
@@ -201,17 +244,30 @@ def check_link_run(probe,seconds,out=None,board=fixture.CH592):
                     raise RuntimeError("receive window totals disagree")
                 if previous_window and any(window[k]<previous_window[k] for k in window_fields[3:]):
                     raise RuntimeError("receive window counters restarted")
-                if out:
-                    with (out/"windows.csv").open("a",newline="") as detail:
-                        rows=csv.writer(detail)
-                        if not detail.tell():
-                            rows.writerow(["elapsed_ms",*window_fields])
-                        rows.writerow([round((stamp-start)*1000),*window.values()])
-            previous_window=window
+            if require_sleep and not sleep:
+                raise RuntimeError("missing sleep counters")
+            if prev and (sleep is None)!=(previous_sleep is None):
+                raise RuntimeError("sleep reporting changed")
+            if sleep:
+                if window is None:
+                    raise RuntimeError("missing receive window for sleep sample")
+                if previous_sleep and any(sleep[k]<previous_sleep[k] for k in sleep_fields):
+                    raise RuntimeError("sleep counters restarted")
+                if first_sleep is None:
+                    first_sleep=sleep
+            # Commit all lines for this UART report with one timestamp.
+            previous_window,previous_sleep=window,sleep
             last_sample=stamp
             if stream:
-                writer.writerow([round((stamp-start)*1000),*now])
+                elapsed=round((stamp-start)*1000)
+                if window:
+                    save_sample(out,"windows.csv",elapsed,window)
+                if sleep:
+                    save_sample(out,"sleep.csv",elapsed,sleep)
+                writer.writerow([elapsed,*now])
                 stream.flush()
+            if require_sleep and sleep["fallback"]:
+                raise RuntimeError("timer fallback on this connection")
             if not baseline:
                 if not fixture.mac_keyboard(board.name):
                     raise RuntimeError("no macOS keyboard")
@@ -221,29 +277,48 @@ def check_link_run(probe,seconds,out=None,board=fixture.CH592):
                 print(line,flush=True)
             prev=now
             delta=tuple(x-y for x,y in zip(now,baseline))
-            if delta[2]>=10000:
+            if delta[2]>=packets:
                 if not fixture.mac_keyboard(board.name):
                     raise RuntimeError("lost macOS keyboard")
-                print("PASS continuous SC connection. Deltas for queued, ack, rx, miss, crc, dup, late, cancelled",delta)
+                if sleep:
+                    # Only require progress across the run. The button timer
+                    # can remain idle for an individual reporting interval.
+                    change={k:sleep[k]-first_sleep[k] for k in sleep_fields if k!="late_us"}
+                    print("Sleep deltas",change,"peak late_us",sleep["late_us"])
+                    if require_sleep and not all(change[k] for k in ("wfi","ll24","ll25","slept_ms")):
+                        raise RuntimeError("sleep or timer IRQ counts did not advance")
+                print(LINK_PASS,delta)
                 return
-    raise TimeoutError("fewer than 10,000 additional receives")
+    raise TimeoutError(f"fewer than {packets:,} additional receives")
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=["probes","build","flash","status","pair","verify-bond",
-                                          "verify-identity","verify-power","check-link","check-key","selftest"])
+                                          "verify-identity","verify-power","check-link","check-key","selftest","wake-test"])
     parser.add_argument("--taps",type=int,choices=range(1,11),metavar="1..10")
+    parser.add_argument("--packets",type=int,
+                        help="check-link target for additional received link PDUs (default 10000)")
+    parser.add_argument("--require-sleep",action="store_true",
+                        help="check-link requires WFI, LL24 and LL25 progress without timer fallback")
     parser.add_argument("--out",type=Path)
     parser.add_argument("--chip",choices=fixture.BOARDS,default="CH592",
                         help="select the build, programmer and keyboard identity (default CH592)")
     parser.add_argument("--seconds",type=int)
     parser.add_argument("--probe",default=os.environ.get("WCH_LINK_SERIAL"),
                         help="WCH-LinkE serial number (or set WCH_LINK_SERIAL)")
+    parser.add_argument("--rf20",action="store_true",
+                        help="enable the 1M filter experiment or require its startup report on reconnect")
     parser.add_argument("--require-bond",action="store_true",
                         help="when flashing an existing keyboard, refuse provisioning and check the boot bond count")
     a=parser.parse_args()
     board=fixture.BOARDS[a.chip]
+    if a.action!="check-link" and (a.packets is not None or a.require_sleep):
+        parser.error("--packets and --require-sleep apply only to check-link")
+    if a.packets is not None and a.packets<1:
+        parser.error("--packets must be positive")
+    if a.rf20 and a.action not in ("build","flash","verify-power","verify-bond"):
+        parser.error("--rf20 applies to keyboard builds, flashes and reconnect checks")
     if a.require_bond and a.action!="flash":
         parser.error("--require-bond applies only to flash")
     if a.action=="probes":
@@ -261,15 +336,19 @@ def main():
     if a.taps is not None:
         parser.error("--taps applies only to check-key")
     if a.action=="check-link":
-        return check_link_run(a.probe,a.seconds or 360,a.out,board)
+        packets=a.packets or 10000
+        # Keep the original 360 s budget per 10,000 receives. This covers
+        # both the 15 ms and 30 ms intervals observed on the bench Mac.
+        seconds=a.seconds or max(360,(packets*360+9999)//10000)
+        return check_link_run(a.probe,seconds,a.out,board,packets,a.require_sleep)
     if a.action=="verify-identity":
         return verify_identity(a.probe,board)
     if a.action=="verify-power":
-        return verify_power(a.probe,a.seconds or 60,board)
+        return verify_power(a.probe,a.seconds or 60,board,a.rf20)
     if a.action=="pair":
         return fixture.pair(a.probe,a.seconds or 600,board)
     if a.action=="verify-bond":
-        return fixture.verify_bond(a.probe,a.seconds or 60,board)
+        return fixture.verify_bond(a.probe,a.seconds or 60,board,a.rf20)
     if a.action=="status":
         import serial
         with serial.Serial(fixture.target(a.probe),115200,timeout=.3,exclusive=True) as uart:
@@ -280,19 +359,28 @@ def main():
         parser.error("use a new --out directory")
     out=a.out.resolve()
     out.mkdir(parents=True)
-    testing=a.action=="selftest"
-    flags=["DEVICE_TEST=1" if testing else "DEVICE_TEST=0","TARGET_MCU="+board.chip]
+    probe_test=a.action=="wake-test"
+    testing=probe_test or a.action=="selftest"
+    target="wake_probe" if probe_test else "ble_keyboard"
+    flags=["DEVICE_TEST=1" if a.action=="selftest" else "DEVICE_TEST=0",
+           "TARGET_MCU="+board.chip,"TARGET="+target,"RF20_CALIBRATION="+str(int(a.rf20))]
     flags.append("PREFIX="+os.environ.get("PREFIX","riscv-none-elf"))
     print(fixture.command(["make","build",*flags],HERE,out/"make.log").split("Used Size")[-1][-500:])
-    image=(HERE/"ble_keyboard.bin").read_bytes()
+    image=(HERE/(target+".bin")).read_bytes()
+    if probe_test!=((board.banner+" test probe2").encode() in image):
+        raise ValueError("wake-test image mismatch")
+    if a.rf20!=(b"open filter rf20=" in image):
+        raise ValueError("RF20 build option mismatch")
+    if not probe_test and (board==fixture.CH570)!=(b"open software AES CCM ok" in image):
+        raise ValueError("AES backend mismatch")
     board.check_image(image,testing)
-    check_link(out,image,board)
+    check_link(out,image,board,target)
     (out/"image.bin").write_bytes(image)
     digest=hashlib.sha256(image).hexdigest()
     (out/"sha256").write_text(digest+"\n")
     if a.action=="flash" or testing:
         fixture.flash(a.probe,out,digest,
-                      lambda uart: boot(uart,testing,require_bond=a.require_bond,board=board),
+                      lambda uart: boot(uart,testing,require_bond=a.require_bond,board=board,probe_test=probe_test,rf20=a.rf20),
                       board,testing)
 
 

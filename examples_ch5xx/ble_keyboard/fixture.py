@@ -44,7 +44,8 @@ class Board(NamedTuple):
 
 CH592=Board("CH592","CH592F","CH32fun Open","PB22",0x6e000,256,"")
 CH572=Board("CH572","CH572","CH32fun 572K","PA9",0x3a000,4096," chip=CH572")
-BOARDS={board.chip:board for board in (CH592,CH572)}
+CH570=Board("CH570","CH570D","CH32fun 570D","PA9",0x3a000,4096," chip=CH570")
+BOARDS={board.chip:board for board in (CH592,CH572,CH570)}
 
 
 def command(argv, directory, name, timeout=90):
@@ -102,8 +103,8 @@ def flash(probe,out,digest,startup,board=CH592,testing=False):
     detected(info,board)
     if re.findall(r"^Read protection: (\S+)\r?$",info,re.M)!=["disabled"]:
         raise ValueError("unexpected or protected target")
-    if board==CH572 and re.findall(r"^Flash operations: (\S+)\r?$",info,re.M)!=["allowed"]:
-        raise ValueError("cannot verify CH572 flash permission. Check target and minichlink build")
+    if board in (CH570,CH572) and re.findall(r"^Flash operations: (\S+)\r?$",info,re.M)!=["allowed"]:
+        raise ValueError(f"cannot verify {board.model} flash permission. Check target and minichlink build")
     image=(out/"image.bin").read_bytes()
     board.check_image(image,testing)
     if sha256(image).hexdigest()!=digest or target(probe)!=port:
@@ -138,7 +139,7 @@ def monitor(uart,seconds,board=CH592):
         if line.startswith("state ") and not re.search(r" store=[01]"+board.suffix+"$",line):
             raise RuntimeError("unexpected UART identity. Check --chip and --probe")
         if re.match(r"^(started |advertising |state link=|connected|disconnected|"
-                    r"pair state=|passkey requested|entry |leds=|notify |hid |window |open stack margin bytes=|error )",line):
+                    r"pair state=|passkey requested|entry |leds=|notify |hid |sleep |window |open stack margin bytes=|error )",line):
             if not lines or line!=lines[-1]:
                 print(line,flush=True)
                 lines.append(line)
@@ -157,7 +158,19 @@ def mac_keyboard(name):
     return False
 
 
-def verify_bond(probe,seconds,board=CH592):
+def check_filter(line,board):
+    """Check the applied and cached trim. RF39 can change after the gate closes."""
+    match=re.fullmatch(r"open filter rf20=([0-9a-fA-F]+) rf39=([0-9a-fA-F]+) cached=(\d+)",line)
+    if not match:
+        raise RuntimeError("invalid RF20 startup report")
+    rf20=int(match[1],16)
+    if (rf20>0xffffffff or not (rf20 & (1<<16)) or (rf20 & 31)!=int(match[3])
+            or (board in (CH570,CH572) and ((rf20>>8)&7)!=3)):
+        raise RuntimeError("inconsistent RF20 selection")
+    return True
+
+
+def verify_bond(probe,seconds,board=CH592,rf20=False):
     """Reset only an already paired board. Never erase bonds or auto-pair."""
     import serial
     port=target(probe)
@@ -172,18 +185,23 @@ def verify_bond(probe,seconds,board=CH592):
                               Path(folder),"reset.log",15)
             detected(log,board)
         until=time.monotonic()+seconds
-        booted=restored=False
+        booted=restored=filtered=False
         while time.monotonic()<until:
             line=read_line(uart)
             if line.startswith("open CH"):
                 booted=line==board.banner
-                restored=False
+                restored=filtered=False
+            if booted and line.startswith("open filter "):
+                filtered=check_filter(line,board)
+                print(line,flush=True)
             if booted and line=="started bonds=1":
                 print("Bond restored at boot",flush=True)
                 restored=True
             if line in ("passkey requested","started bonds=0") or line.startswith("error "):
                 raise RuntimeError("bond did not survive reset or new pairing required")
             if restored and line==board.ready and mac_keyboard(board.name):
+                if rf20 and not filtered:
+                    raise RuntimeError("missing RF20 after reset")
                 print("PASS after reset: encrypted, authenticated, subscribed and enumerated by macOS")
                 return
         raise TimeoutError("did not verify a bonded keyboard reconnect before timeout")

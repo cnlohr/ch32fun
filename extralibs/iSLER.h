@@ -627,7 +627,13 @@ void LLE_IRQHandler() {
 	}
 }
 
-#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+// Opt in only for the CH570D keyboard experiment. Leave other CH570
+// applications on their existing radio startup path.
+#if defined(CH570_CH572) && MCU_PACKAGE == 0 && defined(CH57xD) && defined(FUNCONF_ISLER_CH570_BLE) && FUNCONF_ISLER_CH570_BLE
+#define ISLER_CH570_BLE
+#endif
+#if ((defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2) || defined(ISLER_CH570_BLE)
+#define ISLER_BLE_TIMING_SUPPORTED
 // The eight AUTO timing words do not have usable power-on values.
 // A warm reset after running a different stack can mask this omission.
 // Leave the interleaved even words and LL1 (manual startup) alone.
@@ -655,8 +661,12 @@ static inline void iSLERInitAutoTiming(void)
 }
 #endif
 
+#if defined(ISLER_RF20_CALIBRATION) && !defined(ISLER_BLE_TIMING_SUPPORTED)
+#error "RF20 experiment requires a supported keyboard target"
+#endif
+
 void iSLERDevInit(uint8_t TxPower) {
-#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2 && !defined(FUNCONF_ISLER_LEGACY_AUTO)
+#if defined(ISLER_BLE_TIMING_SUPPORTED) && !defined(FUNCONF_ISLER_LEGACY_AUTO)
 	iSLERInitAutoTiming();
 #endif
 #ifdef CH571_CH573
@@ -705,9 +715,13 @@ void iSLERDevInit(uint8_t TxPower) {
 	RF->RF10 = 0x480;
 
 #ifdef CH570_CH572
-#if MCU_PACKAGE == 2
+#if MCU_PACKAGE == 2 || defined(ISLER_CH570_BLE)
 	// Leaving RF18 bit 17 set degrades CH572 reception at 2M.
 	RF->RF18 &= ~(1u << 17);
+#ifdef ISLER_RF20_CALIBRATION
+	// CH572 uses a filter offset of three before TX and RX calibration.
+	RF->RF20 = (RF->RF20 & ~(7u << 8)) | (3u << 8);
+#endif
 #endif
 	BB->BBSTATUS = 0x2020c;
 	BB->BB15 = 0x50;
@@ -884,11 +898,26 @@ void iSLERTXTune() {
 void iSLERRXTune() {
 	RF->RF20 &= 0xfffeffff;
 	RF->RF2 |= 0x200000;
+#ifdef ISLER_RF20_CALIBRATION
+	// Reset the filter while its clock is running. RF39[8] is DONE.
+	RF->RF3 |= 1u << 4;
+	RF->RF3 &= ~(1u << 4);
+	__asm__ volatile("nop\n\tnop\n\tnop\n\tnop" ::: "memory");
+	RF->RF3 |= 1u << 4;
+#else
 	RF->RF3 = (RF->RF3 & 0xffffffef) | 0x10;
+#endif
 	RF->RF1 |= 0x1000;
 
 	LL->ISLER_TMR0 = 100;
+#ifdef ISLER_RF20_CALIBRATION
+	// WCH samples even if LL25 expires before DONE. Waiting for the
+	// edge instead can select a different 1M code on the CH592F.
+	while(LL->ISLER_TMR0 && !(RF->RXTUNE & (1u << 8))) {}
+	__asm__ volatile("nop\n\tnop\n\tnop\n\tnop" ::: "memory");
+#else
 	while(LL->ISLER_TMR0 && ((RF->RXTUNE >> 8) & 1));
+#endif
 
 	tuneFilter = RF->RXTUNE & 0x1f;
 	RF->RF20 |= 0x10000;
@@ -926,7 +955,7 @@ void iSLERInit(uint8_t TxPower) {
 #endif
 	iSLERDevInit(TxPower);
 	iSLERTune();
-#if (defined(CH591_CH592) || defined(CH570_CH572)) && MCU_PACKAGE == 2
+#ifdef ISLER_BLE_TIMING_SUPPORTED
 	// On CH592 and CH572, leaving RF15 bit 29 set loses all TX on
 	// indexed channel 13 on both PHYs. Preserve the other trim fields.
 	RF->RF15 &= ~(1u << 29);
@@ -1013,7 +1042,7 @@ void iSLERLinkConfig(uint32_t access_address, uint8_t channel, uint8_t phy_mode,
 
 	// Baseband Tuning
 #ifdef CH570_CH572
-#if MCU_PACKAGE == 2
+#if MCU_PACKAGE == 2 || defined(ISLER_CH570_BLE)
 	// Both TX and RX need the 1M setting restored after a 2M transfer.
 	// Masking bit 26 alone leaves bit 25 clear until a hardware reset.
 	BB->BB9 = (BB->BB9 & ~(3u << 25)) | (phy_mode == PHY_2M ? 0u : 1u << 25);
@@ -1055,7 +1084,7 @@ void iSLERLinkTX() {
 	iSLERStop();
 	iSLERSetMode(DEVMODE_TX);
 
-#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+#ifdef ISLER_BLE_TIMING_SUPPORTED
 	// RF26 bit 24 can stay low throughout TX setup on CH572 and CH592.
 	// Bound the poll by 100 us of elapsed time. Use ms ticks so HCLK/8
 	// at 60 MHz retains the fractional tick per us. Keep a spin limit

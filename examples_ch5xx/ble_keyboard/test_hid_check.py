@@ -37,7 +37,7 @@ class ProbeSelection(unittest.TestCase):
 
     def test_selection_before_hardware_changes(self):
         from run import main
-        for action in ("flash","selftest","verify-power","verify-bond","verify-identity","pair","status","check-link","check-key"):
+        for action in ("flash","selftest","wake-test","verify-power","verify-bond","verify-identity","pair","status","check-link","check-key"):
             with self.subTest(action=action),patch.dict(os.environ,WCH_LINK_SERIAL=""), \
                  patch.object(sys,"argv",["run.py",action]),patch("sys.stderr"), \
                  patch.object(fixture,"ports",return_value=[self.port()]), \
@@ -56,6 +56,22 @@ class ProbeSelection(unittest.TestCase):
                 fixture.flash("probe1",Path("."),"unused",Mock())
             self.assertEqual(command.call_count,1)
             self.assertEqual(command.call_args.args[0][1:],["--expect-chip","CH592","-C","linke","-l","probe1"])
+
+    def test_ch570_is_separate_from_ch572(self):
+        board=fixture.CH570
+        image=b"open CH570D\nadvertising CH32fun 570D\n"
+        board.check_image(image,False)
+        with self.assertRaises(ValueError):
+            fixture.CH572.check_image(image,False)
+        with self.assertRaises(ValueError):
+            board.check_image(image.ljust(0x3a001,b"0"),False)
+        for chip,perm in (("CH572","allowed"),("CH570","prohibited"),("CH570","unknown")):
+            info=f"Detected {chip}\nRead protection: disabled\nFlash operations: {perm}\n"
+            with patch.object(fixture,"ports",return_value=[self.port()]), \
+                 patch.object(fixture,"command",return_value=info) as command,self.assertRaises(ValueError):
+                fixture.flash("probe1",Path("."),"unused",Mock(),board)
+            self.assertEqual(command.call_count,1)
+            self.assertEqual(command.call_args.args[0][2],"CH570")
 
     def test_ch572_protection_and_target(self):
         info="Detected CH572\nRead protection: disabled\n"
@@ -107,14 +123,60 @@ class ProbeSelection(unittest.TestCase):
             uart.read_until.side_effect=[(other.ready+"\n").encode()]
             with self.assertRaisesRegex(RuntimeError,"UART identity"):
                 fixture.monitor(uart,1,board)
-        messages=[fixture.CH572.ready,"window interval=12","open stack margin bytes=128"]
+        messages=[fixture.CH572.ready,"sleep wfi=42","window interval=12","open stack margin bytes=128"]
         uart.read_until.side_effect=[(line+"\n").encode() for line in messages]
-        with patch("fixture.time.monotonic",side_effect=[0,0,0,0,1]),patch("builtins.print"):
+        with patch("fixture.time.monotonic",side_effect=[0]*(1+len(messages))+[1]),patch("builtins.print"):
             self.assertEqual(fixture.monitor(uart,1,fixture.CH572),messages)
         uart.write.assert_not_called()
 
 
 class BondedBoot(unittest.TestCase):
+    def test_software_backend_startup(self):
+        b=fixture.CH570
+        for lines,valid in (([b.banner,"open software AES CCM ok"],True),
+                            ([b.banner,"open AES CCM ok"],False),
+                            ([b.banner,"open software AES CCM ok",b.banner],False)):
+            uart=Mock()
+            uart.read_until.side_effect=[(s+"\n").encode() for s in lines+["advertising "+b.name]]
+            with patch("builtins.print"):
+                if valid:
+                    boot(uart,board=b)
+                else:
+                    with self.assertRaisesRegex(RuntimeError,"software AES"):
+                        boot(uart,board=b)
+            uart.write.assert_not_called()
+
+    def test_previous_boot_cannot_confirm_filter(self):
+        for b,trim in ((fixture.CH572,"rf20=17313 rf39=16 cached=19"),
+                       (fixture.CH592,"rf20=17010 rf39=10 cached=16")):
+            uart=Mock()
+            prefix=[b.banner,"started bonds=1"]
+            end=["advertising "+b.name]
+            lines=prefix+end+prefix+["open filter "+trim]+end
+            uart.read_until.side_effect=[(s+"\n").encode() for s in lines]
+            with patch("builtins.print"):
+                boot(uart,require_bond=True,board=b,rf20=True)
+            self.assertEqual(uart.read_until.call_count,len(lines))
+            uart.write.assert_not_called()
+
+    def test_filter_report(self):
+        for trim in ("rf20=17313 rf39=13 cached=18","rf20=7313 rf39=13 cached=19",
+                     "rf20=17013 rf39=13 cached=19","rf20=17313 rf39=16"):
+            with self.subTest(trim=trim),self.assertRaises(RuntimeError):
+                fixture.check_filter("open filter "+trim,fixture.CH572)
+        self.assertTrue(fixture.check_filter("open filter rf20=1700c rf39=10c cached=12",fixture.CH592))
+
+    def test_wake_banner(self):
+        for board in fixture.BOARDS.values():
+            uart=Mock()
+            uart.read_until.side_effect=[(s+"\n").encode() for s in
+                [board.banner+" test","open selftest passed",board.banner+" test probe2",
+                 "open series timer=2 n=500","open selftest passed"]]
+            with patch("builtins.print"):
+                boot(uart,True,board=board,probe_test=True)
+            self.assertEqual(uart.read_until.call_count,5)
+            uart.write.assert_not_called()
+
     def test_split_board_suffix(self):
         uart=Mock()
         uart.read_until.side_effect=[fixture.CH592.ready.encode(),b" chip=CH572\n",
@@ -147,14 +209,14 @@ class BondedBoot(unittest.TestCase):
 
 
 class Continuity(unittest.TestCase):
-    def observe(self,lines,out=None,stamps=None,enumerated=(True,True),board=fixture.CH592):
+    def observe(self,lines,out=None,stamps=None,enumerated=(True,True),board=fixture.CH592,**options):
         with patch("serial.Serial") as port, patch.object(fixture,"target",return_value="test"), \
              patch.object(fixture,"mac_keyboard",side_effect=enumerated), \
              patch("run.time.monotonic",side_effect=stamps or [0]*(2*len(lines)+1)), \
              patch("builtins.print"):
             uart=port.return_value.__enter__.return_value
             uart.read_until.side_effect=[(line+"\n").encode() for line in lines]
-            check_link_run("test",30,out,board)
+            check_link_run("test",30,out,board,**options)
             uart.write.assert_not_called()
 
     def test_numeric_samples_and_delta(self):
@@ -199,6 +261,76 @@ class Continuity(unittest.TestCase):
                      end.replace("badcrc=0","badcrc=1"),end.replace("skip=0","skip=1")]:
             with self.subTest(line=line),self.assertRaisesRegex(RuntimeError,"receive window"):
                 self.observe(start+[line,status(0,0,10020)])
+
+    def test_link_options(self):
+        from run import main
+        for extra,seconds,packets,required in [
+                ([],360,10000,False),
+                (["--packets","100000","--require-sleep"],3600,100000,True),
+                (["--packets","100000","--seconds","1800"],1800,100000,False)]:
+            with patch.object(sys,"argv",["run.py","check-link","--probe","test",*extra]), \
+                 patch("run.check_link_run") as observe:
+                main()
+                observe.assert_called_once_with("test",seconds,None,fixture.CH592,packets,required)
+        for args in [["status","--packets","12"],["flash","--require-sleep"],
+                     ["check-link","--packets","0"],["check-link","--packets","-1"]]:
+            with patch.object(sys,"argv",["run.py",*args,"--probe","test"]), \
+                 patch("sys.stderr"),self.assertRaises(SystemExit) as err:
+                main()
+            self.assertEqual(err.exception.code,2)
+
+    @staticmethod
+    def sample(rx,board=fixture.CH592,wfi=1,ll24=1,ll25=1,fallback=0,slept_ms=1,late_us=12):
+        return [board.ready,
+                f"sleep wfi={wfi} ll24={ll24} ll25={ll25} fallback={fallback} slept_ms={slept_ms} late_us={late_us}",
+                f"window interval=12 sca=1 lead=352 normal={rx-2} recovery=2 peak=2 arm=6 skip=0"
+                " timeout=0 badcrc=0 prep=811 slip=1 setup=6 lost=0",
+                status(0,0,rx,0)]
+
+    def test_sleep_csv_and_target(self):
+        # The first counters predate the measurement. Some IRQ counters
+        # pause during an intermediate sample, then advance by the end.
+        for board in fixture.BOARDS.values():
+            lines=self.sample(5000,board)+self.sample(15000,board,wfi=4,ll24=3,slept_ms=55)
+            lines+=self.sample(104999,board,wfi=100,ll24=70,ll25=30,slept_ms=500)
+            lines+=self.sample(105001,board,wfi=100,ll24=70,ll25=30,slept_ms=500)
+            with tempfile.TemporaryDirectory() as tmp:
+                out=Path(tmp)/"sleep"
+                self.observe(lines,out,board=board,packets=100000,require_sleep=True,
+                             stamps=[i/10 for i in range(1+2*len(lines))])
+                for name in ("sleep","windows","counters"):
+                    with (out/(name+".csv")).open(newline="") as fp:
+                        rows=list(csv.DictReader(fp))
+                    self.assertEqual([int(r["elapsed_ms"]) for r in rows],[800,1600,2400,3200])
+                    self.assertTrue(all(v.isdigit() for row in rows for v in row.values()))
+                    if name=="sleep":
+                        self.assertEqual(list(rows[-1]),"elapsed_ms wfi ll24 ll25 fallback slept_ms late_us".split())
+                        self.assertEqual(rows[-1]["ll25"],"30")
+
+    def test_sleep_failures(self):
+        start=self.sample(20)
+        end=self.sample(10020,wfi=9,ll24=6,ll25=3,slept_ms=50)
+        fallback=self.sample(10020,fallback=3)
+        self.observe(start+fallback)
+        for lines,reason in [(start+fallback,"fallback"),(fallback,"fallback"),
+                             (start[:-1]+end,"incomplete UART"),(start+[READY,*end[2:]],"missing sleep"),
+                             ([READY,*start[2:]],"missing sleep"),([READY,end[1],end[3]],"missing receive"),
+                             (start+[READY,"sleep wfi=2"],"invalid sleep"),(start+[READY,end[1],*end[1:]],"invalid sleep"),
+                             (start+[READY,end[2],end[1]],"invalid sleep")]:
+            with self.subTest(reason=reason),self.assertRaisesRegex(RuntimeError,reason):
+                self.observe(lines,require_sleep=True)
+        with self.assertRaisesRegex(RuntimeError,"sleep reporting changed"):
+            self.observe(start+[READY,*end[2:]])
+        with self.assertRaisesRegex(RuntimeError,"sleep counters restarted"):
+            self.observe(self.sample(20,fallback=1)+end)
+        for key in ("wfi","ll24","ll25","slept_ms","late_us"):
+            with self.subTest(key=key),self.assertRaisesRegex(RuntimeError,"sleep counters restarted"):
+                self.observe(start+self.sample(10020,**{key:0}))
+        for key in ("wfi","ll24","ll25","slept_ms"):
+            counters=dict(wfi=9,ll24=6,ll25=3,slept_ms=50)
+            counters[key]=1
+            with self.subTest(key=key),self.assertRaisesRegex(RuntimeError,"did not advance"):
+                self.observe(start+self.sample(10020,**counters),require_sleep=True)
 
     def test_silent_gap(self):
         with self.assertRaisesRegex(TimeoutError,"Missing fresh UART"):

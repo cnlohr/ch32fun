@@ -1,12 +1,12 @@
-/* CH572 and CH592F bridge between the BLE keyboard and ch32fun. */
+/* CH570D, CH572 and CH592F bridge between the BLE keyboard and ch32fun. */
 #include "ch32fun.h"
 #include <stdio.h>
 #include "ch5xx_flash.h"
 #include "keyboard.h"
 #include "crypto.h"
 // Use two 4 KiB erase units at the end of the application's code flash.
-// The two chips use different UART instances for their probe connections.
-#if defined(CH570_CH572) && MCU_PACKAGE == 2
+// The two families use different UART instances for their probe connections.
+#if defined(CH570_CH572) && (MCU_PACKAGE == 2 || (MCU_PACKAGE == 0 && defined(CH57xD)))
 #define BOND_STORE_BASE 0x3a000
 #define KEY_PIN PA9
 #define KEY_RX PA2
@@ -21,7 +21,7 @@
 #define KEY_UART8(reg) R8_UART0_##reg
 #define KEY_UART_DL R16_UART0_DL
 #else
-#error "Select CH572 or CH592 for the keyboard"
+#error "Select CH570D, CH572 or CH592 for the keyboard"
 #endif
 #define KEY_UART_RFC KEY_UART8(RFC)
 #define KEY_UART_RBR KEY_UART8(RBR)
@@ -41,7 +41,7 @@ static void serial_init(void)
     KEY_UART8(LCR)=RB_LCR_WORD_SZ;
     KEY_UART8(IER)=RB_IER_TXD_EN;
     KEY_UART8(DIV)=1;
-#ifdef CH570_CH572
+#if defined(CH570_CH572) && MCU_PACKAGE == 2
     SYS_SAFE_ACCESS(R8_SLP_CLK_OFF1 &= ~RB_CLK_OFF_AESCCM;);
 #endif
 }
@@ -84,6 +84,9 @@ static void stop(const char *reason)
     }
 }
 
+#if defined(CH570_CH572) && MCU_PACKAGE == 0 && defined(CH57xD)
+#include "aes_soft.h"
+#else
 static void aes128(const byte *key,const byte *in,byte *out)
 {
     volatile uint32_t *engine=(volatile uint32_t *)0x4000c300;
@@ -100,6 +103,7 @@ static void aes128(const byte *key,const byte *in,byte *out)
     memcpy(out,v,16);
     wipe(k,16); wipe(v,16);
 }
+#endif
 
 static __HIGH_CODE int store_read(uint32_t addr,void *p,uint32_t n)
 {
@@ -169,7 +173,11 @@ static void crypto_selftest(void)
     byte iv[]={0x24,0xab,0xdc,0xba,0xbe,0xba,0xaf,0xde};
     byte check[]={0x9f,0xcd,0xa7,0xf4,0x48};
     if (!ccm(session,iv,0,1,3,check,1,1) || check[0]!=6) stop("CCM self test");
+#ifdef KEYBOARD_AES_SOFT_H
+    printf("open software AES CCM ok\n");
+#else
     printf("open AES CCM ok\n");
+#endif
     wipe(x,sizeof x);
 }
 

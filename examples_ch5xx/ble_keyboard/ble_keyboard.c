@@ -1,10 +1,10 @@
-/* CH572 and CH592F open LE Secure Connections keyboard, no WCH stack or ISP archive. */
+/* CH570D, CH572 and CH592F open LE Secure Connections keyboard, no WCH stack or ISP archive. */
 #include "port.h"
 #include "stack_check.h"
 #ifdef DEVICE_TEST
 #include "device_test.h"
 #else
-#include "iSLER_ble.h"
+#include "keyboard_wake.h"
 #include "security.h"
 #include "profile.h"
 #include "controller.h"
@@ -38,6 +38,11 @@ static void schedule_rx(void)
     Link *l=&link_state;
     plan=rx_plan(l->conn.link.sca,l->conn.link.interval,l->anchor,l->last,
                  l->window,l->started);
+#ifdef KEYBOARD_AES_SOFT_H
+    // A full 27-byte CCM operation alone takes about 1.47 ms on CH570D.
+    // Begin frame preparation earlier, preserving the RX start and end.
+    if (encrypted) plan.early+=1000;
+#endif
 }
 static void trace(unsigned kind,unsigned value)
 {
@@ -72,6 +77,11 @@ static __HIGH_CODE void radio_event(void)
     uint32_t start=l->anchor-US(plan.lead);
     uint32_t finish=l->anchor+l->window+US(plan.tail);
     uint32_t prepared=NOW();
+    // No timer may be live while AUTO owns the radio. Sleep through
+    // the idle portion after frame preparation, never during pairing.
+    if (sm.phase==BONDED && !sleeps.fallback)
+        idle_until(start,ALARM25);
+    // Short waits (<40 us), pairing and timer faults retain the polling path.
     while ((int32_t)(NOW()-start)<0) {}
     if (plan.recovery) ++windows.recovery;
     else ++windows.normal;
@@ -163,7 +173,7 @@ void service_radio(void)
 // The CH572 took over 7 ms to format every diagnostic at once. Produce
 // one part per visit to the foreground loop. Capture both counter lines
 // at the same event, even if the radio runs between their UART writes.
-enum { SUMMARY, WINDOW, NOTIFY, DETAILS, DONE };
+enum { SUMMARY, SLEEP_REPORT, WINDOW, NOTIFY, DETAILS, DONE };
 static void diagnostics(unsigned part)
 {
     static unsigned counts[8];
@@ -171,6 +181,10 @@ static void diagnostics(unsigned part)
     switch (part) {
     case SUMMARY:
         printf("pair state=%u ll=%u ctl=%x reason=%u\n",sm.phase,l->stage,changes,last_reason);
+        break;
+    case SLEEP_REPORT:
+        printf("sleep wfi=%u ll24=%u ll25=%u fallback=%u slept_ms=%u late_us=%u\n",
+               sleeps.wfi,sleeps.ll24,sleeps.ll25,sleeps.fallback,sleeps.slept_ms,sleeps.late_us);
         break;
     case WINDOW:
         memcpy(counts,(unsigned[]){l->deliveries,l->acks,l->hits,l->miss,l->crc,
@@ -207,6 +221,7 @@ static void connected(iSLERBleIncoming *conn,uint32_t end)
     l->anchor=end+US((1+conn->link.offset)*1250);
     l->window=US(conn->link.window*1250);
     memset(&windows,0,sizeof windows);
+    memset(&sleeps,0,sizeof sleeps);
     schedule_rx();
     sm_start(conn->random,conn->initiator);
     active=async_uart=1;
@@ -216,6 +231,16 @@ static void connected(iSLERBleIncoming *conn,uint32_t end)
     while (!closed) {
         service_radio();
         if (closed) break;
+        // Drain the console promptly and keep servicing SMP and P-256
+        // synchronously. Once bonded, wake for the earlier of the next
+        // button sample and the start of TX preparation.
+        if (sm.phase==BONDED && !sleeps.fallback && !l->sm_len &&
+            q_in==q_out && !KEY_UART_RFC) {
+            uint32_t wake=l->anchor-US(plan.early);
+            uint32_t button=sample+US(5000);
+            if ((int32_t)(button-wake)<0) wake=button;
+            idle_until(wake,ALARM24);
+        }
         if ((int32_t)(l->anchor-NOW())<(int32_t)US(plan.early+300)) continue;
         input();
         if (l->sm_len) {
@@ -312,6 +337,11 @@ int main(void)
     power_on();
     printf("started bonds=%u\n",id.bonded);
     iSLERInit(LL_TX_POWER_MINUS_10_DBM);
+    idle_init();
+#ifdef ISLER_RF20_CALIBRATION
+    printf("open filter rf20=%x rf39=%x cached=%u\n",
+           (unsigned)RF->RF20,(unsigned)RF->RXTUNE,(unsigned)tuneFilter);
+#endif
     for (;;) {
         security_init();
         printf("advertising " KEY_NAME "\n");

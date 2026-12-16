@@ -8,8 +8,8 @@
 
 #include "iSLER.h"
 
-#if !(defined(CH591_CH592) || defined(CH570_CH572)) || MCU_PACKAGE != 2
-#error "This advertising path has been tested on CH592 and CH572 only"
+#ifndef ISLER_BLE_TIMING_SUPPORTED
+#error "Select CH592, CH572 or the opt-in CH570D experiment"
 #endif
 #if defined(ISLER_CALLBACK_RX) || defined(ISLER_CALLBACK_TX)
 #error "The advertiser owns LLE completion events"

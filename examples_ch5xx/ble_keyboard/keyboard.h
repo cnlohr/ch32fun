@@ -5,7 +5,11 @@
 #include <string.h>
 #include "keyboard_report.h"
 
-#ifdef CH570_CH572
+#if defined(CH570_CH572) && MCU_PACKAGE == 0
+#define KEY_CHIP "CH570D"
+#define KEY_NAME "CH32fun 570D"
+#define KEY_STATE " chip=CH570"
+#elif defined(CH570_CH572)
 #define KEY_CHIP "CH572"
 #define KEY_NAME "CH32fun 572K"
 #define KEY_STATE " chip=CH572"

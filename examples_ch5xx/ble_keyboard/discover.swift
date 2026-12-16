@@ -44,7 +44,7 @@ final class Discovery: NSObject, CBCentralManagerDelegate {
     }
 }
 
-let discovery = Discovery(target: "CH32fun Open")
+let discovery = Discovery(target: CommandLine.arguments.dropFirst().first ?? "CH32fun Open")
 DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
     if CBManager.authorization == .notDetermined {
         print("Inconclusive: Bluetooth permission is pending")

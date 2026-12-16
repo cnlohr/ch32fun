@@ -5,13 +5,28 @@
 #include "crypto.h"
 void service_radio(void) {}
 
-static void aes128(const byte *key,const byte *in,byte *out)
+#include "aes_soft.h"
+
+static void test_aes(void)
 {
-    size_t written;
-    byte buf[16];
-    assert(CCCrypt(kCCEncrypt,kCCAlgorithmAES,kCCOptionECBMode,key,16,NULL,
-                   in,16,buf,16,&written)==kCCSuccess && written==16);
-    memcpy(out,buf,16);
+    // Deterministic test inputs only. Check unaligned and in-place buffers.
+    byte data[33]={0},ref[16],out[16];
+    byte *key=data+1,*in=data+17;
+    uint32_t x=1;
+    for (unsigned trial=0;trial<4096;++trial) {
+        if (trial) for (unsigned i=1;i<sizeof data;++i) {
+            x=x*1664525u+1013904223u;
+            data[i]=(byte)(x>>24);
+        }
+        size_t written=0;
+        assert(CCCrypt(kCCEncrypt,kCCAlgorithmAES,kCCOptionECBMode,key,16,NULL,
+                       in,16,ref,16,&written)==kCCSuccess && written==16);
+        aes128(key,in,out);
+        assert(same(out,ref,16));
+        aes128(key,in,in);
+        assert(same(in,ref,16));
+    }
+    puts("PASS software AES against CommonCrypto, 4096 blocks and in-place");
 }
 
 static void hex(byte *p,const char *s)
@@ -79,6 +94,7 @@ static void vectors(void)
 
 int main(void)
 {
+    test_aes();
     vectors();
     exercise_link();
     return 0;
