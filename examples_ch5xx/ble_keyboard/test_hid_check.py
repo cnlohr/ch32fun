@@ -14,7 +14,7 @@ from unittest.mock import Mock,patch
 import hid_check
 from run import boot,check_link_run,fixture
 
-READY=fixture.ready_line(hid_check.NAME)
+READY=fixture.CH592.ready
 
 
 def status(queued,ack,rx,cancelled=None):
@@ -37,7 +37,7 @@ class ProbeSelection(unittest.TestCase):
 
     def test_selection_before_hardware_changes(self):
         from run import main
-        for action in ("flash","selftest","verify-power","verify-bond","verify-identity"):
+        for action in ("flash","selftest","verify-power","verify-bond","verify-identity","pair","status","check-link","check-key"):
             with self.subTest(action=action),patch.dict(os.environ,WCH_LINK_SERIAL=""), \
                  patch.object(sys,"argv",["run.py",action]),patch("sys.stderr"), \
                  patch.object(fixture,"ports",return_value=[self.port()]), \
@@ -57,8 +57,79 @@ class ProbeSelection(unittest.TestCase):
             self.assertEqual(command.call_count,1)
             self.assertEqual(command.call_args.args[0][1:],["--expect-chip","CH592","-C","linke","-l","probe1"])
 
+    def test_ch572_protection_and_target(self):
+        info="Detected CH572\nRead protection: disabled\n"
+        for text in (info,info+"Flash operations: prohibited",info.replace("CH572","CH592")+"Flash operations: allowed",
+                     info+"Flash operations: allowed\nFlash operations: prohibited"):
+            with patch.object(fixture,"ports",return_value=[self.port()]), \
+                 patch.object(fixture,"command",return_value=text) as command, self.assertRaises(ValueError):
+                fixture.flash("probe1",Path("."),"unused",Mock(),fixture.CH572)
+            self.assertEqual(command.call_count,1)
+            self.assertEqual(command.call_args.args[0][1:],["--expect-chip","CH572","-C","linke","-l","probe1"])
+
+    def test_image_ranges(self):
+        for board,other in ((fixture.CH572,fixture.CH592),(fixture.CH592,fixture.CH572)):
+            data=(board.banner+"\nadvertising "+board.name+"\n").encode()
+            board.check_image(data.ljust(board.storage,b"\0"),False)
+            board.check_image((board.banner+" test\n").encode(),True)
+            for image in (b"",data.ljust(board.storage+1,b"\0"),
+                          data+other.banner.encode(),data.replace(board.name.encode(),other.name.encode())):
+                with self.assertRaises(ValueError):
+                    board.check_image(image,False)
+            with self.assertRaises(ValueError):
+                board.check_image(data,True)
+            with self.assertRaises(ValueError):
+                other.check_image(data,False)
+
+    def test_ch572_flash_and_readback(self):
+        data=b"open CH572\nadvertising CH32fun 572K\n"
+        info="Detected CH572\nRead protection: disabled\nFlash operations: allowed\n"
+        with tempfile.TemporaryDirectory() as tmp, patch("serial.Serial") as port, \
+             patch.object(fixture,"ports",return_value=[self.port()]), patch("builtins.print"):
+            out=Path(tmp)
+            (out/"image.bin").write_bytes(data)
+            def check(readback):
+                (out/"readback.bin").write_bytes(readback)
+                with patch.object(fixture,"command",side_effect=[info,info+"Image written."]) as command:
+                    startup=Mock()
+                    fixture.flash("probe1",out,fixture.sha256(data).hexdigest(),startup,fixture.CH572)
+                    startup.assert_called_once_with(port.return_value.__enter__.return_value)
+                    self.assertEqual(command.call_args.args[0][1:],["--expect-chip","CH572","-C","linke",
+                                     "-l","probe1","-w","image.bin","flash","-r","readback.bin",
+                                     "flash",str(len(data)),"-b"])
+            check(data)
+            with self.assertRaisesRegex(ValueError,"readback mismatch"):
+                check(b"wrong")
+
+    def test_uart_identity(self):
+        uart=Mock()
+        for board,other in ((fixture.CH572,fixture.CH592),(fixture.CH592,fixture.CH572)):
+            uart.read_until.side_effect=[(other.ready+"\n").encode()]
+            with self.assertRaisesRegex(RuntimeError,"UART identity"):
+                fixture.monitor(uart,1,board)
+        messages=[fixture.CH572.ready,"window interval=12","open stack margin bytes=128"]
+        uart.read_until.side_effect=[(line+"\n").encode() for line in messages]
+        with patch("fixture.time.monotonic",side_effect=[0,0,0,0,1]),patch("builtins.print"):
+            self.assertEqual(fixture.monitor(uart,1,fixture.CH572),messages)
+        uart.write.assert_not_called()
+
 
 class BondedBoot(unittest.TestCase):
+    def test_split_board_suffix(self):
+        uart=Mock()
+        uart.read_until.side_effect=[fixture.CH592.ready.encode(),b" chip=CH572\n",
+                                     fixture.CH592.ready.encode(),b""]
+        self.assertEqual(fixture.read_line(uart),fixture.CH572.ready)
+        self.assertEqual(fixture.read_line(uart),"")
+
+    def test_ch572_bond(self):
+        uart=Mock()
+        uart.read_until.side_effect=[b"open CH592F\n",b"open seed required\n",b"open CH572\n",
+                                     b"started bonds=1\n",b"advertising CH32fun 572K\n"]
+        with patch("builtins.print"):
+            boot(uart,require_bond=True,board=fixture.CH572)
+        uart.write.assert_not_called()
+
     def test_preserve(self):
         uart=Mock()
         uart.read_until.side_effect=[b"open CH592F\n",b"started bonds=1\n",b"advertising CH32fun Open\n"]
@@ -76,14 +147,14 @@ class BondedBoot(unittest.TestCase):
 
 
 class Continuity(unittest.TestCase):
-    def observe(self,lines,out=None,stamps=None,enumerated=(True,True)):
+    def observe(self,lines,out=None,stamps=None,enumerated=(True,True),board=fixture.CH592):
         with patch("serial.Serial") as port, patch.object(fixture,"target",return_value="test"), \
              patch.object(fixture,"mac_keyboard",side_effect=enumerated), \
              patch("run.time.monotonic",side_effect=stamps or [0]*(2*len(lines)+1)), \
              patch("builtins.print"):
             uart=port.return_value.__enter__.return_value
             uart.read_until.side_effect=[(line+"\n").encode() for line in lines]
-            check_link_run("test",30,out)
+            check_link_run("test",30,out,board)
             uart.write.assert_not_called()
 
     def test_numeric_samples_and_delta(self):
@@ -107,6 +178,27 @@ class Continuity(unittest.TestCase):
                 self.observe(start+[READY,last])
         with self.assertRaisesRegex(RuntimeError,"lost macOS keyboard"):
             self.observe(start+[READY,status(1,1,10400)],enumerated=(True,False))
+
+    def test_window_samples(self):
+        w=("window interval=12 sca=1 lead=352 normal=18 recovery=2 peak=2 arm=6 skip=0 timeout=0 badcrc=0"
+           " prep=811 slip=1 setup=6 lost=0")
+        end=w.replace("normal=18","normal=10018")
+        start=[READY,w,status(0,0,20),READY]
+        self.observe([fixture.CH572.ready,w,status(0,0,20),"open stack margin bytes=300",
+                      fixture.CH572.ready,end,status(0,0,10020)],board=fixture.CH572)
+        with self.assertRaisesRegex(RuntimeError,"link no longer ready"):
+            self.observe(start,board=fixture.CH572)
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"window"
+            self.observe(start+[end,status(0,0,10020)],out)
+            with (out/"windows.csv").open(newline="") as fp:
+                rows=list(csv.DictReader(fp))
+            self.assertEqual([row["normal"] for row in rows],["18","10018"])
+            self.assertTrue(all(v.isdigit() for row in rows for v in row.values()))
+        for line in [w,"window interval=12","",end.replace("peak=2","peak=1"),
+                     end.replace("badcrc=0","badcrc=1"),end.replace("skip=0","skip=1")]:
+            with self.subTest(line=line),self.assertRaisesRegex(RuntimeError,"receive window"):
+                self.observe(start+[line,status(0,0,10020)])
 
     def test_silent_gap(self):
         with self.assertRaisesRegex(TimeoutError,"Missing fresh UART"):
@@ -145,7 +237,7 @@ class Check(unittest.TestCase):
 
     def test_disconnect_or_wrong_firmware(self):
         self.sample(0,0)
-        for line in ("disconnected reason=1","passkey requested","open CH592F","started bonds=1",
+        for line in ("disconnected reason=1","passkey requested","open CH592F","open CH572",fixture.CH572.ready,"started bonds=1",
                      READY.replace("ready=1","ready=0"),READY.replace(" sc=1","")):
             with self.assertRaises(RuntimeError):
                 self.check.uart(line,0)
@@ -236,7 +328,7 @@ print('DONE')
             feed.start()
             try:
                 with patch("builtins.print") as output:
-                    hid_check.run(fixture,"test",4,1)
+                    hid_check.run(fixture,"test",4,1,fixture.CH592)
                     self.assertEqual(output.call_count,3)
                     output.assert_called_with("PASS 1 Mac down/up pairs and 2 acknowledged HID reports")
                 self.assertEqual(proc.returncode,0)

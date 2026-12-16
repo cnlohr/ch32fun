@@ -51,8 +51,13 @@ def crc_ok(pdu, init=0x555555):
     return pdu[-3:] == crc.to_bytes(3, "little")
 
 
+def keyboard_payload(name):
+    data=name.encode("ascii")
+    return bytes.fromhex("0201060319c103050312180f18")+bytes([len(data)+1,9])+data
+
+
 AA=bits(bytes.fromhex("d6be898e"))
-OPEN=bytes.fromhex("0201060319c103050312180f180d09")+b"CH32fun Open"
+OPEN=keyboard_payload("CH32fun Open")
 
 
 def receive(channel,payload=OPEN):
@@ -91,4 +96,8 @@ def check(payload):
 
 
 if __name__=="__main__":
-    check(OPEN)
+    import argparse
+    import fixture
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chip",choices=fixture.BOARDS,default="CH592")
+    check(keyboard_payload(fixture.BOARDS[parser.parse_args().chip].name))

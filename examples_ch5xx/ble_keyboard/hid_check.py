@@ -1,6 +1,6 @@
 """Correlate a foreground Mac test window with the open keyboard's UART.
 
-Only the physical PB22 switch can originate a report. The window exports
+Only the physical switch can originate a report. The window exports
 fixed test outcomes. No character data, global HID taps or UART writes.
 """
 import re
@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 HERE=Path(__file__).resolve().parent
-NAME="CH32fun Open"
 COUNTERS=re.compile(r"notify queued=(\d+) ack=(\d+) rx=(\d+) miss=(\d+) crc=(\d+) "
                     r"dup=(\d+) late=(\d+)(?: cancelled=(\d+))?")
 
@@ -58,7 +57,7 @@ class TapCheck:
             raise RuntimeError("Window lost focus, closed or received unexpected input")
 
     def uart(self,line,now):
-        if line.startswith(("started ","open CH592F","connected","disconnected","advertising ",
+        if line.startswith(("started ","open CH","connected","disconnected","advertising ",
                             "passkey requested","error ")):
             raise RuntimeError("Keyboard restarted or link changed")
         if line.startswith("state "):
@@ -81,7 +80,7 @@ class TapCheck:
             return
         if self.phase=="baseline":
             if current.queued!=current.ack+current.cancelled:
-                raise RuntimeError("Outstanding input at start. Release PB22 and retry")
+                raise RuntimeError("Outstanding input at start. Release the switch and retry")
             self.baseline=current
             self.phase="tap"
             return "TAP"
@@ -116,19 +115,19 @@ class TapCheck:
                 raise TimeoutError("Board saw acknowledgements without a matching Mac tap")
             if self.phase=="waiting":
                 raise TimeoutError("The test window did not receive Start")
-            raise TimeoutError(f"Completed {self.completed} of {self.taps} PB22 taps")
+            raise TimeoutError(f"Completed {self.completed} of {self.taps} taps")
 
 
-def run(fixture,probe,seconds,taps):
+def run(fixture,probe,seconds,taps,board):
     import serial
     subprocess.run(["make","key-window"],cwd=HERE,check=True)
-    if not fixture.mac_keyboard(NAME):
-        raise RuntimeError("CH32fun Open is not an enumerated Mac keyboard")
+    if not fixture.mac_keyboard(board.name):
+        raise RuntimeError(f"{board.name} is not an enumerated Mac keyboard")
     port=fixture.target(probe)
-    check=TapCheck(fixture.ready_line(NAME),taps)
+    check=TapCheck(board.ready,taps)
     with serial.Serial(port,115200,timeout=0,exclusive=True) as uart, selectors.SelectSelector() as events:
         uart.reset_input_buffer()
-        view=subprocess.Popen([HERE/"runs/key-window"],stdin=subprocess.PIPE,
+        view=subprocess.Popen([HERE/"runs/key-window",board.model,board.name,board.button],stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE,bufsize=0)
         try:
             events.register(uart,selectors.EVENT_READ,"uart")
@@ -157,10 +156,10 @@ def run(fixture,probe,seconds,taps):
                             continue
                         action=check.uart(line,time.monotonic())
                         if action=="TAP":
-                            print(f"Waiting for PB22 tap {check.completed+1} of {taps}",file=sys.stderr,flush=True)
+                            print(f"Waiting for {board.button} tap {check.completed+1} of {taps}",file=sys.stderr,flush=True)
                             view.stdin.write(f"TAP {check.completed+1} {taps}\n".encode())
                         elif action=="PASS":
-                            if fixture.target(probe)!=port or not fixture.mac_keyboard(NAME):
+                            if fixture.target(probe)!=port or not fixture.mac_keyboard(board.name):
                                 raise RuntimeError("Lost test board or keyboard")
                             view.stdin.write(b"FINISH\n")
         finally:

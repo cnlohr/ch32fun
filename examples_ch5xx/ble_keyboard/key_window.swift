@@ -2,14 +2,19 @@
 import AppKit
 import Carbon.HIToolbox
 
+guard CommandLine.arguments.count == 4 else { exit(2) }
+let model = CommandLine.arguments[1]
+let keyboardName = CommandLine.arguments[2]
+let button = CommandLine.arguments[3]
+
 private func signalTest(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
 }
 
 final class KeyWindow: NSView, NSWindowDelegate {
-    private let heading = NSTextField(labelWithString: "Test the CH592F keyboard")
-    private let hint = NSTextField(labelWithString: "Release PB22, then click Start.")
-    private let step = NSTextField(labelWithString: "CH32fun Open")
+    private let heading = NSTextField(labelWithString: "Test the \(model) keyboard")
+    private let hint = NSTextField(labelWithString: "Release \(button), then click Start.")
+    private let step = NSTextField(labelWithString: keyboardName)
     private let start = NSButton(title: "Start", target: nil, action: nil)
     private enum Phase { case idle, waiting, tap, held, checking, finished }
     private var phase = Phase.idle
@@ -46,7 +51,7 @@ final class KeyWindow: NSView, NSWindowDelegate {
         phase = .waiting
         start.isHidden = true
         heading.stringValue = "Checking the link…"
-        hint.stringValue = "Leave PB22 released and keep this window in front."
+        hint.stringValue = "Leave \(button) released and keep this window in front."
         signalTest("START")
     }
 
@@ -61,16 +66,18 @@ final class KeyWindow: NSView, NSWindowDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        if phase == .idle { return }
         guard phase == .tap, event.keyCode == kVK_ANSI_A, !event.isARepeat,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         else { cancel(); return }
         phase = .held
-        heading.stringValue = "Release PB22"
+        heading.stringValue = "Release \(button)"
         hint.stringValue = "Mac received the press."
         signalTest("DOWN")
     }
 
     override func keyUp(with event: NSEvent) {
+        if phase == .idle { return }
         guard phase == .held, event.keyCode == kVK_ANSI_A else { cancel(); return }
         phase = .checking
         heading.stringValue = "Checking both reports…"
@@ -83,8 +90,8 @@ final class KeyWindow: NSView, NSWindowDelegate {
         let fields = command.split(separator: " ")
         if fields.count == 3 && fields[0] == "TAP" && (phase == .waiting || phase == .checking) {
             phase = .tap
-            step.stringValue = "CH32fun Open   ·   \(fields[1]) of \(fields[2])"
-            heading.stringValue = "Tap PB22 once"
+            step.stringValue = "\(keyboardName)   ·   \(fields[1]) of \(fields[2])"
+            heading.stringValue = "Tap \(button) once"
             hint.stringValue = "Press and release the board switch. Avoid other keys."
         } else if command == "FINISH" && phase == .checking {
             phase = .finished
@@ -107,7 +114,7 @@ let view = KeyWindow()
 let window = NSWindow(contentRect: view.bounds, styleMask: [.titled, .closable],
                       backing: .buffered, defer: false)
 window.isReleasedWhenClosed = false
-window.title = "CH32fun Open"
+window.title = keyboardName
 window.contentView = view
 window.delegate = view
 window.center()
