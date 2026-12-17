@@ -49,17 +49,30 @@ void * MiniCHLinkInitAsDLL( struct MiniChlinkFunctions ** MCFO, const init_hints
 	if( specpgm )
 	{
 		if( strcmp( specpgm, "linke" ) == 0 )
+		{
 			dev = TryInit_WCHLinkE(init_hints);
+		}
 		else if( strcmp( specpgm, "isp" ) == 0 )
+		{
 			dev = TryInit_WCHISP();
-		else if( !strcmp( specpgm, "esp32s2chfun" ) || !strcmp( specpgm, "funprog" ) )
+		}
+		else if( !strcmp( specpgm, "esp32s2chfun" ) || !strcmp( specpgm, "funprog" ) ||
+		         !strcmp( specpgm, "funprogw" ) || !strcmp( specpgm, "wfunprog" ) )
+		{
 			dev = TryInit_ESP32S2CHFUN(init_hints);
+		}
 		else if( strcmp( specpgm, "nchlink" ) == 0 )
+		{
 			dev = TryInit_NHCLink042();
+		}
 		else if( strcmp( specpgm, "b003boot" ) == 0 )
+		{
 			dev = TryInit_B003Fun(SimpleReadNumberInt(init_hints->serial_port, 0x1209b003));
+		}
 		else if( strcmp( specpgm, "ardulink" ) == 0 )
+		{
 			dev = TryInit_Ardulink(init_hints);
+		}
 	}
 	else
 	{
@@ -1055,7 +1068,7 @@ keep_going:
 	if( MCF.FlushLLCommands )
 		MCF.FlushLLCommands( dev );
 
-	if( MCF.Exit && !skip_startup )
+	if( MCF.Exit )
 		MCF.Exit( dev );
 
 	return 0;
@@ -2224,8 +2237,8 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 	int skip_erase = 0;
 	if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
 	{
-		write_cmd |= (1<<29); // Secrep bit for flashing boot area
-		page_cmd |= (1<<29); // Secrep bit for flashing boot area
+		write_cmd |= (1<<29); // Secret bit for flashing boot area
+		page_cmd |= (1<<29); // Secret bit for flashing boot area
 		skip_erase = 1;
 	}
 

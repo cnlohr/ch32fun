@@ -12,6 +12,8 @@ ch32fun contains:
     * [ESP32-S2](https://github.com/cnlohr/esp32s2-cookbook/tree/master/ch32v003programmer)
     * [CH32V003](https://github.com/cnlohr/rv003usb/tree/master/rvswdio_programmer)
     * [CH570](https://github.com/cnlohr/ch570funprog/)
+    * [ATMEGA](https://github.com/monte-monte/funprog_atmega/)
+    * [ESP32](https://github.com/monte-monte/funprog_esp32/)
   * The official WCH Link-E Programmer.
   * An Arduino-based interface, [Ardulink](https://gitlab.com/BlueSyncLine/arduino-ch32v003-swio).
   * Support for built-in USB ISP bootloader that is present on all WCH chips with USB peripheral
@@ -31,6 +33,8 @@ GDB is mostly tested on the 003, but works, to a limited degree on the other pro
 ## Getting Started
 
 For installation / setup instructions, see the [wiki page here](https://github.com/cnlohr/ch32fun/wiki/Installation)
+
+If you have some CH32 chips (CH32V003 if I had to guess, or maybe even CH570), and don't have an official programmer (WCH Link-E), but want to start programming right here right now, you may be in luck. Because if you have Arduino Nano, UNO or Pro Micro, or any of ESP32 (including S2, S3, C3, C6) - you have all you need for this! Go to [funprog_atmega](https://github.com/monte-monte/funprog_atmega/) or [funprog_esp32](https://github.com/monte-monte/funprog_esp32/) and follow instructions there to get yourself a full-featured programmer for these wonderful RiscV chips!
 
 ## Features!
 

@@ -37,6 +37,21 @@
 		while(!rx_ready);
 		// Receive packet code.
 
+	Note about access addresses:
+		* The value must not be the access address for any existing LL
+			connection on this device.
+		* The value must not be the access address for any enabled
+			periodic advertising train.
+		* The value must have no more than six successive 1s or 0s.
+		* The value must not be the access address for any advertising
+			channel packets.
+		* The value must not be a sequence that differs from the access
+			address of advertising physical channel packets by only 1 bit.
+		* All four octets for the value must not be equal.
+		* The value must have a minimum of two transitions in the most
+			significant 6 bits.
+		Source: https://www.mathworks.com/help/bluetooth/ug/bluetooth-packet-structure.html
+
 */
 
 // 2025-12-25 function rename.
@@ -866,7 +881,13 @@ void iSLERLinkConfig(uint32_t access_address, uint8_t channel, uint8_t phy_mode,
 
 	// Baseband Tuning
 #ifdef CH570_CH572
+#if MCU_PACKAGE == 2
+	// Both TX and RX need the 1M setting restored after a 2M transfer.
+	// Masking bit 26 alone leaves bit 25 clear until a hardware reset.
+	BB->BB9 = (BB->BB9 & ~(3u << 25)) | (phy_mode == PHY_2M ? 0u : 1u << 25);
+#else
 	BB->BB9 &= (phy_mode == PHY_2M) ? 0xf9ffffff : 0xfbffffff;
+#endif
 	RF->RF20 = (RF->RF20 & 0xffffffe0) | ((phy_mode == PHY_2M) ? (tuneFilter2M & 0x1f) : (tuneFilter & 0x1f));
 	BB->BB5 = (BB->BB5 & 0xffffffc0) | ((phy_mode == PHY_2M) ? 0xd : 0xb);
 	BB->BB7 = (BB->BB7 & 0xff00fc00) | ((phy_mode == PHY_2M) ? 0x7f00a0 : 0x79009c);

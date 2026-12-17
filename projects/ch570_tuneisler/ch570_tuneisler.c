@@ -35,7 +35,7 @@ uint32_t scanplan[MAX_CHANNELS] = {
 #include "collabtiming.h"
 
 #define PHY_MODE       PHY_2M
-#define ACCESS_ADDRESS 0x8E89BED6 // the "BED6" address for BLE advertisements
+#define ACCESS_ADDRESS 0xa5be895a
 
 // On some chips, the iSLER buffer needs to be in a special section of memory.
 // This section may be uninitialized, so we manually copy our initial data into it at runtime.

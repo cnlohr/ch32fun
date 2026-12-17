@@ -4,9 +4,11 @@ Here live the core files that implement common funrprog functions for each and e
 
 Currently we have these variants:
 
-- [ESP32-S2](https://github.com/cnlohr/esp32s2-cookbook/tree/master/ch32v003programmer)
+- [ESP32-S2-SWADGE](https://github.com/cnlohr/esp32s2-cookbook/tree/master/ch32v003programmer)
 - [CH32V003](https://github.com/cnlohr/rv003usb/tree/master/rvswdio_programmer)
 - [CH570](https://github.com/cnlohr/ch570funprog/)
+- [ATMEGA](https://github.com/monte-monte/funprog_atmega/)
+- [ESP32](https://github.com/monte-monte/funprog_esp32/)
 
 Minichlink functions related to this type of programmers can be found here in [minichlink/pgm-esp32s2-ch32xx.c](../pgm-esp32s2-ch32xx.c)
 
@@ -20,7 +22,7 @@ You can add your own implementation to this list. To do this you will have to wr
 
 and these optional, if you want UPDI support (currently implemented only on ESP32-S2):
 
-- bitbang_updi.h - low-level implemention of UPDI protocol
+- bitbang_updi.h - low-level implementation of UPDI protocol
 
 Best way to point to common files and make sure you can easily pull updates is to use git submodule of ch32fun and include them directly from this directory.
 Then include everything in your main file in this order:
@@ -55,11 +57,7 @@ Now funprog supports custom commands that can be sent from minichlink using ``-X
 ## Useful links about RVSWD
 
 https://github.com/perigoso/sigrok-rvswd/blob/main/pd.py
-
 https://perigoso.github.io/rins/rvswd/index.html
-
 https://github.com/ch32-riscv-ug/wch-protocols/
-
 https://github.com/openwch/ch32v003/blob/main/RISC-V%20QingKeV2%20Microprocessor%20Debug%20Manual.pdf
-
 https://github.com/bmx/SaleaeRVSWDAnalyzer
