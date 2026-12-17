@@ -29,6 +29,7 @@
 #define PROGRAMMER_TYPE_CH570    3
 #define PROGRAMMER_TYPE_ESP32    4
 #define PROGRAMMER_TYPE_SWADGE   5
+#define PROGRAMMER_TYPE_ATMEGA   6
 
 // Choose the one you have
 #define PROGRAMMER_TYPE          

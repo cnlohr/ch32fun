@@ -35,4 +35,9 @@ static void VendorCommand( const char * buffer, unsigned short len )
 {
 }
 
+// Signal to the programmer the end of current session
+static void ExitProgrammer()
+{
+}
+
 #endif

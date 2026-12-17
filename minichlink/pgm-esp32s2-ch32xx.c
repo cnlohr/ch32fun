@@ -6,8 +6,41 @@
 #include "http/cnsslclient.h"
 #include "http/cnhttpclient.h"
 #include "serial_dev.h"
+#include "terminalhelp.h"
 
-#define CURRENT_VERSION 540
+#ifdef _WIN32
+#include <winsock2.h>
+#include <iphlpapi.h>	
+#define sleep(x) Sleep(x * 1000)
+#else
+#include <netdb.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <sys/time.h>
+#endif
+
+#include "http/mdns.h"
+
+#include "funprog/funprog_version.h"
+
+#define CURRENT_VERSION ((PROGRAMMER_VERSION_MAJOR*10)+PROGRAMMER_VERSION_MINOR)
+
+// Something about buffers. Previously we had buffers for HID only.
+// The first byte there represents the report ID when sending,
+// but in receiver buffer we filled it with length of reply data in bytes.
+// Now we added 2 more transport options and header requirements are different there.
+// Also we want to be able to receive buffers of more than 254 bytes.
+// So as of now we leave constant 2 bytes header at the beginning of buffers,
+// but for reverse compatibility HID is still uses only 1 byte header
+// this why we add offset for it. Serial will be using 2 bytes header for length.
+// Websocket doesn't need custom header, because it already has one at the protocol level
+
+#define FUNPROG_BUFFER_SIZE      512
+#define FUNPROG_HEADER_SIZE      2
+#define FUNPROG_HID_OFFSET       (FUNPROG_HEADER_SIZE-1)
+#define FUNPROG_WS_OFFSET        (FUNPROG_HEADER_SIZE)
+
+#define FUNPROG_MDNS_TIMEOUT_US  500000
 
 #define PROGRAMMER_TYPE_UNKNOWN  0
 #define PROGRAMMER_TYPE_ESP32S2  1
@@ -29,6 +62,28 @@
 #define HAS_CH5xx_EEPROM         (1 << 1)
 #define HAS_CH5xx_SUPPORT        (1 << 0)
 
+typedef struct funprog_packet {
+	size_t len;
+	uint8_t * header;
+	union
+	{
+		struct
+		{
+			uint8_t dummy;
+			uint8_t header[1];
+		} hid;
+		struct
+		{
+			uint8_t header[2];
+		} ws;
+		struct
+		{
+			uint8_t header[2];
+		} serial;
+	};
+	uint8_t data[FUNPROG_BUFFER_SIZE];
+} funprog_packet_t;
+
 char * programmer_name_string[7] = {
 	"Unknown programmer",
 	"ESP32S2-funprog",
@@ -42,10 +97,10 @@ char * programmer_name_string[7] = {
 #define DETAILED_DEBUG 0
 
 enum FunprogTransport {
-  TRANSPORT_USB_HID = 0,
-  TRANSPORT_USB_VENDOR = 1,
-  TRANSPORT_WEBSOCKET = 2,
-  TRANSPORT_BLUETOOTH = 3,
+	TRANSPORT_USB_HID = 0,
+	TRANSPORT_USB_VENDOR = 1,
+	TRANSPORT_WEBSOCKET = 2,
+	TRANSPORT_BLUETOOTH = 3,
 	TRANSPORT_SERIAL = 4,
 };
 
@@ -55,18 +110,20 @@ struct ESP32ProgrammerStruct
 
 	hid_device * hd;
 	uint32_t state;
-	uint8_t commandbuffer[512];
+	// uint8_t commandbuffer[512];
+	funprog_packet_t commandbuffer;
 	uint32_t commandbuffersize; // Maximum possible request size
 	int programmer_type;
 	int commandplace; // Place in a buffer where next command/data will be written
-	uint8_t replybuffer[512];
+	// uint8_t replybuffer[512];
+	funprog_packet_t replybuffer;
 	int replybuffersize; // Maximum possible reply size
-	int replysize; // Reply size for next flush
+	int replysize; // Expected reply size
 	int replylen; // Reply length of received report
 
 	int dev_version;
 	int capabilities;
-  enum FunprogTransport transport;
+	enum FunprogTransport transport;
 	struct cnhttpclientrequest * httpreq;
 	struct cnhttpclientresponse * httpresp;
 	serial_dev_t * serial;
@@ -83,7 +140,7 @@ static inline int SRemain( struct ESP32ProgrammerStruct * e )
 static inline void Write4LE( struct ESP32ProgrammerStruct * e, uint32_t val )
 {
 	if( SRemain( e ) < 4 ) return;
-	uint8_t * d = e->commandbuffer + e->commandplace;
+	uint8_t * d = e->commandbuffer.data + e->commandplace;
 	d[0] = val & 0xff;
 	d[1] = (val>>8) & 0xff;
 	d[2] = (val>>16) & 0xff;
@@ -94,7 +151,7 @@ static inline void Write4LE( struct ESP32ProgrammerStruct * e, uint32_t val )
 static inline void Write2LE( struct ESP32ProgrammerStruct * e, uint16_t val )
 {
 	if( SRemain( e ) < 2 ) return;
-	uint8_t * d = e->commandbuffer + e->commandplace;
+	uint8_t * d = e->commandbuffer.data + e->commandplace;
 	d[0] = val & 0xff;
 	d[1] = (val>>8) & 0xff;
 	e->commandplace += 2;
@@ -103,7 +160,7 @@ static inline void Write2LE( struct ESP32ProgrammerStruct * e, uint16_t val )
 static inline void Write1( struct ESP32ProgrammerStruct * e, uint8_t val )
 {
 	if( SRemain( e ) < 1 ) return;
-	uint8_t * d = e->commandbuffer + e->commandplace;
+	uint8_t * d = e->commandbuffer.data + e->commandplace;
 	d[0] = val & 0xff;
 	e->commandplace ++;
 }
@@ -129,17 +186,17 @@ int ESPReadReg32( void * dev, uint8_t reg_7_bit, uint32_t * commandresp )
 	ESPFlushLLCommands( eps );
 	Write1( eps, (reg_7_bit<<1) | 0 );
 
-	eps->replysize = 6;
+	eps->replysize = 5;
 	ESPFlushLLCommands( eps );
 
 
-	if( eps->replylen < 6 )
+	if( eps->replylen < 5 )
 	{
 		return -9;
 	}
 	else
 	{
-		memcpy( commandresp, eps->replybuffer+2, 4 );
+		memcpy( commandresp, eps->replybuffer.data+1, 4 );
 		return 0;
 	}
 }
@@ -165,12 +222,12 @@ int ESPReadAllCPURegisters( void * dev, uint32_t * regret )
 	Write1( eps, (DMDATA0<<1) | 0 );
 	eps->replysize = iss->nr_registers_for_debug;
 	ESPFlushLLCommands( eps );
-	if( eps->replylen - 1 != (iss->nr_registers_for_debug+1)*5 )
+	if( eps->replylen != (iss->nr_registers_for_debug+1)*5 )
 	{
-		fprintf( stderr, "Error: Weird reply trying to read all CPU registers (%d/%d)\n", eps->replylen - 1, (iss->nr_registers_for_debug+1)*5 );
+		fprintf( stderr, "Error: Weird reply trying to read all CPU registers (%d/%d)\n", eps->replylen, (iss->nr_registers_for_debug+1)*5 );
 		return -1;
 	}
-	uint8_t * e = eps->replybuffer + 1;
+	uint8_t * e = eps->replybuffer.data;
 	for( i = 0; i < iss->nr_registers_for_debug + 1; i++ )
 	{
 		if( *e )
@@ -235,7 +292,7 @@ int ESPReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_
 		{
 			eps->replysize = words_this_group * 5;
 			ESPFlushLLCommands( dev );
-			uint8_t * resp = eps->replybuffer + 1;
+			uint8_t * resp = eps->replybuffer.data;
 			int i;
 			for( i = 0; i < words_this_group; i++ )
 			{
@@ -269,7 +326,7 @@ int ESPFlushLLCommands( void * dev )
 		return -5; 
 	}
 
-	if( eps->commandplace == 1 ) return 0;
+	if( eps->commandplace == 0 ) return 0;
 	
 	int r;
 
@@ -282,22 +339,22 @@ int ESPFlushLLCommands( void * dev )
 		{
 			if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if( eps->commandplace <= 7 )
+				if( (eps->commandplace - FUNPROG_HID_OFFSET) <= 7 )
 				{
 					descriptor = 0xaa;
 					buffer_size = 8;
 				}
-				else if ( eps->commandplace <= 63 )
+				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 63 )
 				{
 					descriptor = 0xab;
 					buffer_size = 64;
 				}
-				else if ( eps->commandplace <= 78 )
+				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
 				}
-				else if ( eps->commandplace <= 127 )
+				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 127 )
 				{
 					descriptor = 0xac;
 					buffer_size = 128;
@@ -310,7 +367,7 @@ int ESPFlushLLCommands( void * dev )
 			}
 			else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if ( eps->commandplace <= 78 )
+				if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
@@ -323,24 +380,23 @@ int ESPFlushLLCommands( void * dev )
 			}
 		}
 
-		eps->commandbuffer[0] = descriptor; // Key report ID
-		memset( eps->commandbuffer + eps->commandplace, 0xff, buffer_size - eps->commandplace );
+		eps->commandbuffer.hid.header[0] = descriptor; // Key report ID
+		memset( eps->commandbuffer.data + eps->commandplace, 0xff, buffer_size - eps->commandplace );
 
 #if DETAILED_DEBUG
 		int i;
 		printf( "CHAL: %d", eps->commandplace );
-		for( i = 0; i < eps->commandplace+1; i++ )
+		for( i = 0; i < eps->commandplace; i++ )
 		{
 			if( ( i & 0xff ) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->commandbuffer[i] );
+			printf( "%02x ", eps->commandbuffer.data[i] );
 		}
 		printf("\n" );
 #endif
 
 		// fprintf( stderr, "Flushing commands: 0x%02x, %d\n", descriptor, eps->commandplace );
-		r = hid_send_feature_report( eps->hd, eps->commandbuffer, buffer_size );
+		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size+sizeof(eps->commandbuffer.hid.header) );
 
-		// eps->commandplace = 1;
 		if( r < 0 )
 		{
 			fprintf( stderr, "Error: Got error %d when sending hid feature report.\n", r );
@@ -349,137 +405,130 @@ int ESPFlushLLCommands( void * dev )
 	retry_hid:
 		// fprintf( stderr, "replysize = %d\n", eps->replysize );
 		if( eps->replysize < 7 ) eps->replysize = 7;
-		eps->replybuffer[0] = descriptor; // Key report ID
-		if( eps->replysize > buffer_size ) buffer_size = eps->replysize + 1;
+		eps->replybuffer.hid.header[0] = descriptor; // Key report ID
+		if( eps->replysize > buffer_size ) buffer_size = eps->replysize;
 		// r = hid_get_feature_report( eps->hd, eps->replybuffer, eps->replysize + 1 ); // This is small optimization, but it doesn't gain us much. Will try it with bigger read/write amounts and remove it if it proves insignificant.
 
-		r = hid_get_feature_report( eps->hd, eps->replybuffer, buffer_size );
+		r = hid_get_feature_report( eps->hd, eps->replybuffer.hid.header, buffer_size+sizeof(eps->replybuffer.hid.header) );
 
 #if DETAILED_DEBUG
-		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
-		for( int i = 0; i < eps->replybuffer[0]; i++ )
+		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer.hid.header[0] );
+		for( int i = 0; i < eps->replybuffer.hid.header[0]; i++ )
 		{
 			if( (i % 16) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->replybuffer[i+1] );
+			printf( "%02x ", eps->replybuffer.data[i] );
 		}
 		printf( "\n" );
 #endif
 
-		if( eps->replybuffer[0] == 0xff ) goto retry_hid;
+		if( eps->replybuffer.hid.header[0] == 0xff ) goto retry_hid;
 		if( r < 0 )
 		{
 			fprintf( stderr, "Error: Got error %d when getting hid feature report. (Size %d/%d)\n", r, eps->commandbuffersize, eps->replybuffersize );
 			return r;
 		}
+		eps->replylen = eps->replybuffer.hid.header[0];
 	}
 	else if( eps->transport == TRANSPORT_WEBSOCKET )
 	{
 #if DETAILED_DEBUG
-		int i;
 		printf( "CHAL: %d", eps->commandplace );
-		for( i = 0; i < eps->commandplace+1; i++ )
+		for( int i = 0; i < eps->commandplace; i++ )
 		{
 			if( ( i & 0xff ) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->commandbuffer[i] );
+			printf( "%02x ", eps->commandbuffer.data[i] );
 		}
 		printf("\n" );
 #endif
 retry_ws:
-		r = CNHTTPClientWSSend( eps->httpresp, (const char*)eps->commandbuffer, eps->commandplace, 2 );
-		eps->commandplace = 1;
+		r = CNHTTPClientWSSend( eps->httpresp, (const char*)eps->commandbuffer.ws.header, eps->commandplace+sizeof(eps->commandbuffer.ws.header), 2 );
 
 		if( r < 0 )
 		{
 			fprintf( stderr, "Error: Got error %d when sending data to websocket.\n", r );
 			exit( -9 );
 		}
+		int len = CNHTTPClientWSRecv( eps->httpresp, (char*)eps->replybuffer.header, eps->replybuffersize+sizeof(eps->replybuffer.header) );
+		if( eps->replybuffer.ws.header[0] == 0xff ) goto retry_ws;
 
-		r = CNHTTPClientWSRecv( eps->httpresp, (char*)eps->replybuffer, eps->replybuffersize );
-		if( eps->replybuffer[0] == 0xff ) goto retry_ws;
-
-		if( r < 0 )
+		if( len < 0 )
 		{
 			fprintf( stderr, "Error: Got error %d when receiving data from websocket.\n", r );
 			exit( -9 );
 		}
 #if DETAILED_DEBUG
-		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
-		for( int i = 0; i < eps->replybuffer[0]; i++ )
+		printf( "RESP: %d %d", (int)r, len );
+		printf( " [%02x %02x] ", eps->replybuffer.ws.header[0], eps->replybuffer.ws.header[1] );
+		for( int i = 0; i < len-2; i++ )
 		{
 			if( (i % 16) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->replybuffer[i+1] );
+			printf( "%02x ", eps->replybuffer.data[i] );
 		}
 		printf( "\n" );
 #endif
+		eps->replylen = eps->replybuffer.ws.header[0]<<8 | eps->replybuffer.ws.header[1]; // Include the header byte.
 	}
 	else if( eps->transport == TRANSPORT_SERIAL )
 	{
-		int len = eps->commandplace-1;
+		int len = eps->commandplace;
 		int serial_retries = 10;
-		if( len < 8 ) {
-			memset(eps->commandbuffer+len+1, 0xff, 8-len);
-			len = 8;
-		}
-		eps->commandbuffer[0] = len - 8;
+		// if( len < 8 ) {
+		// 	memset(eps->commandbuffer+len+1, 0xff, 8-len);
+		// 	len = 8;
+		// }
+		eps->commandbuffer.serial.header[0] = (len >> 8);
+		eps->commandbuffer.serial.header[1] = len;
 
 #if DETAILED_DEBUG
-		int i;
 		printf( "CHAL: %d", eps->commandplace );
-		for( i = 0; i < len+1; i++ )
+		for( int i = 0; i < len; i++ )
 		{
 			if( ( i & 0xff ) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->commandbuffer[i] );
+			printf( "%02x ", eps->commandbuffer.data[i] );
 		}
 		printf("\n" );
 #endif
 
-		serial_dev_write( eps->serial, eps->commandbuffer, len+1 );
+		serial_dev_write( eps->serial, eps->commandbuffer.serial.header, len+2 );
 	retry_serial_read:
-		r = serial_dev_read( eps->serial, eps->replybuffer, 1);
+		r = serial_dev_read( eps->serial, eps->replybuffer.serial.header, 2);
 		if( r == -1 )
 		{
 			fprintf( stderr, "Failed to read len form serial\n" );
 			return -1;
 		}
-		len = eps->replybuffer[0];
+		len = (eps->replybuffer.serial.header[0]<<8) | eps->replybuffer.serial.header[1];
 		if( !len && eps->replysize && serial_retries-- ) 
 		{
 			// fprintf(stderr, "len = %u, replysize = %u retry_serial_read\n", len, eps->replysize);
 			goto retry_serial_read;
 		}
-		r = serial_dev_read( eps->serial, eps->replybuffer+1, len);
+		r = serial_dev_read( eps->serial, eps->replybuffer.data, len);
 		if( r == -1 )
 		{
 			fprintf( stderr, "Failed to read data form serial\n" );
 			return -1;
 		}
 #if DETAILED_DEBUG
-		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
-		for( int i = 0; i < len-1; i++ )
+		printf( "RESP: %d %d", (int)r, len );
+		for( int i = 0; i < len-2; i++ )
 		{
 			if( (i % 16) == 0 ) printf( "\n" );
-			printf( "%02x ", eps->replybuffer[i+1] );
+			printf( "%02x ", eps->replybuffer.data[i] );
 		}
 		printf( "\n" );
 #endif
+		eps->replylen = len; // Include the header byte.
 		// serial_dev_flush_rx(eps->serial);
 	}
 	else
 	{
 		return -1;
 	}
-// #if DETAILED_DEBUG
-// 		printf( "RESP: %d %d", (int)r, (int)eps->replybuffer[0] );
-// 		for( int i = 0; i < eps->replysize; i++ )
-// 		{
-// 			if( (i % 16) == 0 ) printf( "\n" );
-// 			printf( "%02x ", eps->replybuffer[i+1] );
-// 		}
-// 		printf( "\n" );
-// #endif
-	eps->commandplace = 1;
+
+	eps->commandplace = 0;
 	eps->replysize = 0;
-	eps->replylen = eps->replybuffer[0] + 1; // Include the header byte.
+	
 	return r;
 }
 
@@ -506,7 +555,7 @@ int ESPReadWord( void * dev, uint32_t address_to_read, uint32_t * data )
 
 	Write2LE( eps, 0x09fe );
 	Write4LE( eps, address_to_read );
-  eps->replysize += 5;
+	eps->replysize += 5;{}
 	ESPFlushLLCommands( eps );
 
 	if( eps->replylen < 5 )
@@ -514,9 +563,8 @@ int ESPReadWord( void * dev, uint32_t address_to_read, uint32_t * data )
 		return -9;
 	}
 	int tail = eps->replylen-5;
-	memcpy( data, eps->replybuffer + tail + 1, 4 );
-	// printf( ">:::%d: %02x %02x %02x %02x %02x %02x\n", eps->replylen, (int8_t)eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2], eps->replybuffer[3], eps->replybuffer[4], eps->replybuffer[5] );
-	return (int8_t)eps->replybuffer[tail];
+	memcpy( data, eps->replybuffer.data + tail + 1, 4 );
+	return (int8_t)eps->replybuffer.data[tail];
 }
 
 int ESPWriteWord( void * dev, uint32_t address_to_write, uint32_t data )
@@ -624,11 +672,11 @@ retry:
 			fprintf( stderr, "Error: Timed out block-writing 64\n" );
 			return -49;
 		}
-	} while( eps->replylen < 2 );
+	} while( eps->replylen < 1 );
 
-	if( eps->replybuffer[1] )
+	if( eps->replybuffer.data[0] )
 	{
-		fprintf( stderr, "Error: Got code %d from funprog write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
+		fprintf( stderr, "Error: Got code %d from funprog write algo. %d - [%02x %02x %02x]\n", (char)eps->replybuffer.data[0], eps->replylen, eps->replybuffer.data[1], eps->replybuffer.data[2], eps->replybuffer.data[3] );
 		if( writeretry < 10 )
 		{
 			writeretry++;
@@ -636,7 +684,7 @@ retry:
 		}
 	}
 
-	return (char)eps->replybuffer[1];
+	return (char)eps->replybuffer.data[0];
 }
 
 int ESPVoidHighLevelState( void * dev )
@@ -745,7 +793,7 @@ int ESPPollTerminal( void * dev, uint8_t * buffer, int maxlen, uint32_t leavefla
 	eps->replysize = eps->replybuffersize;
 	ESPFlushLLCommands( dev );
 
-	int rlen = eps->replybuffer[0];
+	int rlen = eps->replybuffer.header[0];
 	if( rlen < 1 ) return -8;
 
 #if 0
@@ -761,12 +809,12 @@ int ESPPollTerminal( void * dev, uint8_t * buffer, int maxlen, uint32_t leavefla
 	printf( "\n" );
 #endif
 
-	int errc = eps->replybuffer[1];
+	int errc = eps->replybuffer.data[0];
 	if( errc > 7 ) return -7;
 
 	if( rlen - 1 >= maxlen ) return -6; 
 
-	memcpy( buffer, eps->replybuffer + 2, rlen - 1 );
+	memcpy( buffer, eps->replybuffer.data + 1, rlen - 1 );
 
 	return rlen - 1;
 }
@@ -808,17 +856,16 @@ int esp_ch5xx_read_eeprom( void * dev, uint32_t addr, uint8_t* buffer, uint8_t l
 		eps->replysize = read_len + 1;
 		ESPFlushLLCommands( dev );
 
-		if( eps->replylen < read_len + 1 )
+		if( eps->replylen < read_len )
 		{
-			// fprintf(stderr, "reply = %02x, %d\n", eps->replybuffer[0], (int8_t)eps->replybuffer[1]);
 			return -9;
 		}
 
-		if( eps->replybuffer[1] ) {
-			return (int8_t)eps->replybuffer[1];
+		if( eps->replybuffer.data[0] ) {
+			return (int8_t)eps->replybuffer.data[0];
 		}
 
-		memcpy( buffer, &eps->replybuffer[2], read_len );
+		memcpy( buffer, &eps->replybuffer.data[1], read_len );
 		to_read -= read_len;
 		pos += read_len;
 	}
@@ -851,45 +898,21 @@ int esp_ch5xx_read_options_bulk( void * dev, uint32_t addr, uint8_t* buffer, uin
 		eps->replysize = read_len + 1;
 		ESPFlushLLCommands( dev );
 
-		if( eps->replylen < read_len + 1 )
+		if( eps->replylen < read_len )
 		{
-			// fprintf(stderr, "reply = %02x, %d\n", eps->replybuffer[0], (int8_t)eps->replybuffer[1]);
 			return -9;
 		}
 
-		if( eps->replybuffer[1] ) {
-			return (int8_t)eps->replybuffer[1];
+		if( eps->replybuffer.data[0] ) {
+			return (int8_t)eps->replybuffer.data[0];
 		}
 
-		memcpy( buffer, &eps->replybuffer[2], read_len );
+		memcpy( buffer, &eps->replybuffer.data[1], read_len );
 		to_read -= read_len;
 		pos += read_len;
 	}
 
 	return 0;
-}
-
-int ESPCH5xxReadUUID( void * dev, uint8_t* buffer )
-{
-	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
-
-	if( SRemain( eps ) < 2 )
-		ESPFlushLLCommands( eps );
-
-	Write2LE( eps, 0x26fe );
-	eps->replysize = 10;
-	ESPFlushLLCommands( eps );
-
-	if( eps->replylen < 10 )
-	{
-		return -9;
-	}
-
-	int tail = eps->replylen-9;
-	// fprintf( stderr, "len = %d, %d %02x %02x %02x %02x %02x %02x %02x\n", eps->replylen, (int8_t)eps->replybuffer[tail], eps->replybuffer[tail+1], eps->replybuffer[tail+2], eps->replybuffer[tail+3], eps->replybuffer[tail+4], eps->replybuffer[tail+5], eps->replybuffer[tail+6], eps->replybuffer[tail+7] );
-	
-	memcpy( buffer, eps->replybuffer + tail + 1, 8 );
-	return (int8_t)eps->replybuffer[tail];
 }
 
 int esp_ch5xx_write_flash(void * dev, uint32_t start_addr, uint8_t* data, uint32_t len, uint8_t mode)
@@ -926,12 +949,11 @@ retry:
 				fprintf( stderr, "Error: Timed out writhing flash to ch5xx\n" );
 				return -49;
 			}
-			// fprintf( stderr, "len = %d, %02x %02x %02x %02x %02x %02x %02x %02x\n", eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2], eps->replybuffer[3], eps->replybuffer[4], eps->replybuffer[5], eps->replybuffer[6], eps->replybuffer[7] );
-		} while( eps->replylen < 2 );
+		} while( eps->replylen < 1 );
 
-		if( eps->replybuffer[1] )
+		if( eps->replybuffer.data[0] )
 		{
-			fprintf( stderr, "Error: Got code %d from funprog write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer[1], eps->replylen, eps->replybuffer[0], eps->replybuffer[1], eps->replybuffer[2] );
+			fprintf( stderr, "Error: Got code %d from funprog write algo. %d [%02x %02x %02x]\n", (char)eps->replybuffer.data[0], eps->replylen, eps->replybuffer.data[1], eps->replybuffer.data[2], eps->replybuffer.data[3] );
 			for (int i = 0; i < 256; i++)
 			{
 				fprintf(stderr, "%02x ", data[i + pos]);
@@ -948,7 +970,7 @@ retry:
 		pos += 256;
 	}
 
-	return (char)eps->replybuffer[1];
+	return (char)eps->replybuffer.data[0];
 }
 
 void esp_ch5xx_end_write( void * dev )
@@ -973,8 +995,7 @@ int ESPSetClock( void * dev, uint32_t clock )
 		Write4LE( eps, clock );
 		eps->replysize += 2;
 		ESPFlushLLCommands( eps );
-		// fprintf(stderr, "setclock = %d\n", (int8_t)eps->replybuffer[1]);
-		return (int8_t)eps->replybuffer[1];
+		return (int8_t)eps->replybuffer.data[0];
 	}
 	return 0;
 }
@@ -1007,7 +1028,7 @@ int ESPCH5xxErase( void * dev, uint32_t addr, uint32_t len, int type )
 	eps->replysize += 2;
 	ESPFlushLLCommands( eps );
 
-	return (int8_t)eps->replybuffer[1];
+	return (int8_t)eps->replybuffer.data[0];
 }
 
 int ESPCH5xxWriteBinaryBlob(void * dev, uint32_t address_to_write, uint32_t blob_size, const uint8_t * blob) {
@@ -1424,13 +1445,13 @@ int ESPDetermineChipType( void * dev )
 		Write2LE( dev, 0x10fe );
 		ESPFlushLLCommands( dev );
 
-		if( eps->replylen < 7 )
+		if( eps->replylen < 6 )
 		{
 			return -9;
 		}
 
-		uint16_t reply = *((uint16_t*)&eps->replybuffer[6]);
-		uint32_t sevenf_id = *((uint32_t*)&eps->replybuffer[2]);
+		uint16_t reply = *((uint16_t*)&eps->replybuffer.data[5]);
+		uint32_t sevenf_id = *((uint32_t*)&eps->replybuffer.data[1]);
 		uint32_t read_protection = reply & 0x8000;
 		uint32_t chip_id_address = 0x1ffff7c4;
 		uint32_t flash_size_address = 0x1ffff7e0;
@@ -1683,7 +1704,7 @@ static int ESPResetInterface( void * dev )
 	ESPFlushLLCommands( dev );
 	Write2LE( dev, 0x0efe ); // Trigger Init.
 	ESPFlushLLCommands( dev );
-	return (int8_t)eps->replybuffer[1];
+	return (int8_t)eps->replybuffer.data[0];
 }
 
 int ESPSetupInterface( void * dev )
@@ -1728,6 +1749,149 @@ retry:
 	return 0;
 }
 
+struct funprogw {
+	char ip[18];
+	char mac[18];
+	char model[20];
+	char version[8];
+	char label[16];
+};
+
+struct funprogw funprogs_found[16];
+uint8_t funprogs_n = 0;
+
+static int mdns_query_callback(int sock, const struct sockaddr* from, size_t addrlen, mdns_entry_type_t entry,
+               uint16_t query_id, uint16_t rtype, uint16_t rclass, uint32_t ttl, const void* data,
+               size_t size, size_t name_offset, size_t name_length, size_t record_offset,
+               size_t record_length, void* user_data) {
+	
+	(void)sizeof(sock);
+	(void)sizeof(query_id);
+	(void)sizeof(name_length);
+	(void)sizeof(user_data);
+
+	static mdns_record_txt_t txtbuffer[128];
+
+	if( entry == MDNS_ENTRYTYPE_ANSWER )
+	{
+		// fprintf(stderr, "entry type = %d\n", entry);
+		int ret = getnameinfo(from, (socklen_t)addrlen, funprogs_found[funprogs_n].ip, 17, NULL, 0, NI_NUMERICHOST);
+		if( ret ) return 0;
+		funprogs_n++;
+	}
+	
+	if( entry != MDNS_ENTRYTYPE_ADDITIONAL ) return 0;
+	// static char entrybuffer[256];
+	// mdns_string_t entrystr = mdns_string_extract(data, size, &name_offset, entrybuffer, sizeof(entrybuffer));
+	
+	if( rtype == MDNS_RECORDTYPE_TXT )
+	{
+		size_t parsed = mdns_record_parse_txt( data, size, record_offset, record_length, txtbuffer,
+		                                       sizeof(txtbuffer) / sizeof(mdns_record_txt_t) );
+		for( size_t itxt = 0; itxt < parsed; ++itxt )
+		{
+			if( txtbuffer[itxt].value.length )
+			{
+				if( !strncmp(txtbuffer[itxt].key.str, "label", txtbuffer[itxt].key.length) )
+				{
+					memcpy(funprogs_found[funprogs_n-1].label, txtbuffer[itxt].value.str, txtbuffer[itxt].value.length);
+				}
+				else if( !strncmp(txtbuffer[itxt].key.str, "mac", txtbuffer[itxt].key.length) )
+				{
+					memcpy(funprogs_found[funprogs_n-1].mac, txtbuffer[itxt].value.str, txtbuffer[itxt].value.length);
+				}
+				else if( !strncmp(txtbuffer[itxt].key.str, "model", txtbuffer[itxt].key.length) )
+				{
+					memcpy(funprogs_found[funprogs_n-1].model, txtbuffer[itxt].value.str, txtbuffer[itxt].value.length);
+				}
+				else if( !strncmp(txtbuffer[itxt].key.str, "version", txtbuffer[itxt].key.length) )
+				{
+					memcpy(funprogs_found[funprogs_n-1].version, txtbuffer[itxt].value.str, txtbuffer[itxt].value.length);
+				}
+				// printf( "%.*s TXT %.*s = %.*s\n", MDNS_STRING_FORMAT(entrystr), MDNS_STRING_FORMAT(txtbuffer[itxt].key),
+				//        MDNS_STRING_FORMAT(txtbuffer[itxt].value) );
+			}
+			// else
+			// {
+			// 	printf( "%.*s TXT %.*s\n", MDNS_STRING_FORMAT(entrystr), MDNS_STRING_FORMAT(txtbuffer[itxt].key) );
+			// }
+		}
+	}
+	return 0;
+}
+
+int ESPMdnsQuery( void * dev, mdns_query_t * query )
+{
+	int sockets[32];
+	int query_id[32];
+	int num_sockets = open_client_sockets( sockets, sizeof(sockets) / sizeof(sockets[0]), 0 );
+	if( num_sockets <= 0 )
+	{
+		fprintf( stderr, "Failed to open any client sockets\n" );
+		return -1;
+	}
+	// fprintf( stderr, "Looking for funprogs on the network.\nOpened %d socket%s for mDNS query\n", num_sockets, num_sockets > 1 ? "s" : "" );
+	fprintf( stderr, "Looking for funprogs on the network.\n" );
+
+	size_t capacity = 2048;
+	void* buffer = malloc(capacity);
+	void* user_data = 0;
+	// const char* record_name = "PTR";
+	query->type = MDNS_RECORDTYPE_PTR;
+	// fprintf( stderr, "Sending query : %s %s\n", query->name, record_name );
+	
+	for( int isock = 0; isock < num_sockets; ++isock )
+	{
+		query_id[isock] = mdns_multiquery_send( sockets[isock], query, 1, buffer, capacity, 0 );
+		// query_id[isock] = mdns_query_send( sockets[isock], query->type, query->name,  1, buffer, capacity, 0 );
+		
+		if( query_id[isock] < 0 ) fprintf( stderr, "Failed to send mDNS query: %s\n", strerror(errno) );
+	}
+
+	// This is a simple implementation that loops for 5 seconds or as long as we get replies
+	int res;
+	// fprintf( stderr, "Reading mDNS query replies\n" );
+	int records = 0;
+	do {
+		struct timeval timeout;
+		timeout.tv_sec = 0;
+		timeout.tv_usec = FUNPROG_MDNS_TIMEOUT_US;
+
+		int nfds = 0;
+		fd_set readfs;
+		FD_ZERO( &readfs );
+		for( int isock = 0; isock < num_sockets; ++isock )
+		{
+			if (sockets[isock] >= nfds) nfds = sockets[isock] + 1;
+			FD_SET(sockets[isock], &readfs);
+		}
+
+		res = select( nfds, &readfs, 0, 0, &timeout );
+		if( res > 0 )
+		{
+			for( int isock = 0; isock < num_sockets; ++isock )
+			{
+				if( FD_ISSET(sockets[isock], &readfs) )
+				{
+					size_t rec = mdns_query_recv(sockets[isock], buffer, capacity, mdns_query_callback, user_data, query_id[isock]);
+					
+					if (rec > 0) records += rec;
+				}
+				FD_SET( sockets[isock], &readfs );
+			}
+		}
+	} while( res > 0 );
+
+	free( buffer );
+
+	for( int isock = 0; isock < num_sockets; ++isock )
+	{
+		mdns_socket_close( sockets[isock] );
+	}
+
+	return 0;
+}
+
 void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 {
 	struct ESP32ProgrammerStruct * eps = malloc( sizeof( struct ESP32ProgrammerStruct ) );
@@ -1739,7 +1903,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 		if( init_hints->serial_port[0] == 'u' || init_hints->serial_port[0] == 'U' )
 		{
 			eps->transport = TRANSPORT_USB_HID;
-	    id = SimpleReadNumberInt(init_hints->serial_port+2, 0x12065d10);
+			id = SimpleReadNumberInt(init_hints->serial_port+2, 0x12065d10);
 		}
 		else if( init_hints->serial_port[0] == 's' || init_hints->serial_port[0] == 'S' )
 		{
@@ -1752,12 +1916,21 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	}
 	else
 	{
-		eps->transport = TRANSPORT_USB_HID;
-		id = SimpleReadNumberInt(init_hints->serial_port, 0x12065d10);
+		if( init_hints->specific_programmer && (!strcmp(init_hints->specific_programmer, "funprogw") || !strcmp(init_hints->specific_programmer, "wfunprog")) )
+		{
+			eps->transport = TRANSPORT_WEBSOCKET;
+		}
+		else
+		{
+			eps->transport = TRANSPORT_USB_HID;
+			id = SimpleReadNumberInt(init_hints->serial_port, 0x12065d10);
+		}
 	}
 	
 	if( eps->transport == TRANSPORT_USB_HID )
 	{
+		eps->commandbuffer.header = eps->commandbuffer.hid.header;
+		eps->replybuffer.header = eps->replybuffer.hid.header;
 		hid_init();
 		hid_device * hd = hid_open( 0x303a, 0x4004, L"s2-ch32xx-pgm-v0"); // third parameter is "serial"
 		if( hd )
@@ -1801,12 +1974,55 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	}
 	else if( eps->transport == TRANSPORT_WEBSOCKET )
 	{
-		char buff[256];
-		const char *p = strstr(init_hints->serial_port+2, "://");
-		sscanf(p ? p + 3 : init_hints->serial_port+2, "%255[^:/?#]", buff);
-		char * host = malloc(strlen(buff)+9);
-		sprintf(host, "ws://%s/ws", buff);
-		// fprintf(stderr, "%s\n%s\n", init_hints->serial_port+2, host);
+		eps->commandbuffer.header = eps->commandbuffer.ws.header;
+		eps->replybuffer.header = eps->replybuffer.ws.header;
+		char * host;
+		int selected = 0;
+		if( !init_hints->address || strlen(init_hints->serial_port) < 3 )
+		{
+			mdns_query_t funprog_q = {.name = "_funprog._tcp.local"};
+			funprog_q.length = strlen(funprog_q.name);
+			ESPMdnsQuery( eps, &funprog_q );
+			if( !funprogs_n )
+			{
+				fprintf( stderr, "No funprogs found on the network\n" );
+				return 0;
+			}
+			else if( funprogs_n > 1 && StdinIsConsole() )
+			{
+				fprintf(stderr, "Found multiple funprogs:\n");
+				for( int i = 0; i < funprogs_n; i ++ )
+				{
+					fprintf(stderr, "[%d] %s - %s v.%s - %s %s\n", i, funprogs_found[i].ip, funprogs_found[i].model, funprogs_found[i].version, funprogs_found[i].mac, funprogs_found[i].label);
+				}
+				char user_choice[3];
+			retry_input:
+				fprintf( stderr, "Type number of one of the above: " );
+				
+				ReadKBInputToBuf(user_choice, sizeof(user_choice), '\n', 1);
+				selected = atoi(user_choice);
+				if( (selected+1) > funprogs_n )
+				{
+					fprintf( stderr, "Please select a number in the range of found funprogs\n" );
+					goto retry_input;
+				}
+			}
+			else if( funprogs_n == 1 )
+			{
+				fprintf(stderr, "%s - %s v.%s - %s %s\n", funprogs_found[0].ip, funprogs_found[0].model, funprogs_found[0].version, funprogs_found[0].mac, funprogs_found[0].label);
+			}
+			host = malloc( strlen(funprogs_found[selected].ip)+9 );
+			sprintf( host, "ws://%s/ws", funprogs_found[selected].ip );
+		}
+		else
+		{
+			char buff[256];
+			const char *p = strstr(init_hints->serial_port+2, "://");
+			sscanf(p ? p + 3 : init_hints->serial_port+2, "%255[^:/?#]", buff);
+			host = malloc(strlen(buff)+9);
+			sprintf(host, "ws://%s/ws", buff);
+			// fprintf(stderr, "%s\n%s\n", init_hints->serial_port+2, host);
+		}
 
 		eps->httpreq = malloc( sizeof(struct cnhttpclientrequest) );
 		memset( eps->httpreq, 0, sizeof(struct cnhttpclientrequest) );
@@ -1833,6 +2049,9 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	}
 	else if( eps->transport == TRANSPORT_SERIAL )
 	{
+		eps->commandbuffer.header = eps->commandbuffer.serial.header;
+		eps->replybuffer.header = eps->replybuffer.serial.header;
+		
 		const char *	serial_to_open;
 		if (init_hints && init_hints->serial_port != NULL)
 		{
@@ -1886,19 +2105,19 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			{
 // I couldn't make switching baud rate work reliably (almost at all) on my macos vm.
 // If anyone with macos wants to fix this, please do it.
-// Switching to higher rate will make origrammer 2-3 times faster
+// Switching to higher rate will make programmer 2-3 times faster
 #if !defined(__APPLE__)
 				fprintf( stderr, "Switching to 500000 baud\n");
-				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30};
+				char cmd[] = {0x00, 0x0b, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x35, 0x30, 0x30, 0x30, 0x30, 0x30};
 #else
 				fprintf( stderr, "Switching to 460800 baud\n");
-				char cmd[] = {0x03, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x34, 0x36, 0x30, 0x38, 0x30, 0x30};
+				char cmd[] = {0x00, 0x0b, 0xfe, 0xee, 0x07, 0x00, 0x62, 0x34, 0x36, 0x30, 0x38, 0x30, 0x30};
 #endif
 				serial_dev_write( eps->serial, cmd, sizeof(cmd) );
 				serial_dev_read( eps->serial, &init_byte, 1);
 				if( init_byte != '?' )
 				{
-					fprintf( stderr, "Failed to switch to a higher baud rate. Continuing with the default one.\n" );
+					fprintf( stderr, "Failed to switch to a higher baud rate. Continuing with the default one %c %02x.\n", init_byte, init_byte );
 				}
 				else
 				{
@@ -1927,7 +2146,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 		return 0;
 	}
 	
-	eps->commandplace = 1;
+	eps->commandplace = 0;
 	eps->dev_version = 0;
 
 	ESPFlushLLCommands( eps );
@@ -1941,31 +2160,32 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 
 	if( eps->replylen > 1 )
 	{
-		if( (eps->replylen > 3) && ((eps->replybuffer[1] > 4) && (eps->replybuffer[3] > 0)) )
+		if( (eps->replylen > 3) && ((eps->replybuffer.data[0] > 4) && (eps->replybuffer.data[2] > 0)) )
 		{
-			eps->dev_version = (eps->replybuffer[1] << 8) | eps->replybuffer[3];
-			eps->capabilities = (eps->replybuffer[4] << 8) | eps->replybuffer[5];
-			eps->programmer_type = eps->replybuffer[4] >> 4;
+			eps->dev_version = (eps->replybuffer.data[0] << 8) | eps->replybuffer.data[2];
+			eps->capabilities = (eps->replybuffer.data[3] << 8) | eps->replybuffer.data[4];
+			eps->programmer_type = eps->replybuffer.data[3] >> 4;
 		}
 		else
 		{
-			eps->dev_version = eps->replybuffer[1] << 8;
-			eps->capabilities = (eps->programmer_type << 12) | ((eps->replybuffer[1] > 4)?0x1f:0);
+			eps->dev_version = eps->replybuffer.data[0] << 8;
+			eps->capabilities = (eps->programmer_type << 12) | ((eps->replybuffer.data[0] > 4)?0x1f:0);
 		}
 		fprintf( stderr, "Found %s\n", programmer_name_string[eps->programmer_type] );
 		fprintf( stderr, "Programmer firmware version %d.%02d-%04x\n", (uint8_t)(eps->dev_version >> 8), (uint8_t)eps->dev_version&0xff, eps->capabilities );
 		if( (uint16_t)(((uint8_t)(eps->dev_version >> 8) * 100) + (uint8_t)(eps->dev_version&0xff)) < (uint16_t)CURRENT_VERSION )
 		{
+			fprintf( stderr, "%u\n", CURRENT_VERSION );
 			fprintf( stderr, "There is newer version of programmer firmware available - v.%d.%d\n", CURRENT_VERSION/100, CURRENT_VERSION%100 );
 		}
 	}
-	else if( eps->replylen <= 1 || !eps->programmer_type )
+	else if( eps->replylen < 1 || !eps->programmer_type )
 	{
-		fprintf( stderr, "Error. Couldn't determine programmer type/version.\n Exiting...\n" );
+		fprintf( stderr, "Error. Couldn't determine programmer type/version. %d, %d \nExiting...\n", eps->replylen, eps->programmer_type );
 		return 0;
 	}
 
-  memset( &MCF, 0, sizeof( MCF ) );
+	memset( &MCF, 0, sizeof( MCF ) );
 	MCF.WriteReg32 = ESPWriteReg32;
 	MCF.ReadReg32 = ESPReadReg32;
 	MCF.FlushLLCommands = ESPFlushLLCommands;
