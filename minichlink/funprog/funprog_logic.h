@@ -1,8 +1,6 @@
 #ifndef FUNPROG_LOGIC_H
 #define FUNPROG_LOGIC_H
-
-#define PROGRAMMER_VERSION_MAJOR 5
-#define PROGRAMMER_VERSION_MINOR 40
+#include "funprog_version.h"
 
 static const uint16_t capabilities = (PROGRAMMER_TYPE << 12) | CAPABILITIES;
 static uint8_t programmer_mode;
@@ -23,20 +21,19 @@ void SwitchMode( uint8_t ** liptr, uint8_t ** lretbuffptr )
 	FUN_PRINTF_DEBUG( "Changing programming mode to %d\n", programmer_mode );
 }
 
-static void HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret_buffer, unsigned ret_size )
+static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret_buffer, unsigned ret_size )
 {
-	// buffer[0] is the request ID for HID and received buffer length for Serial/Websocket
-	uint8_t * iptr = &buffer[1];
-	uint8_t * retbuffptr = ret_buffer+1;
+	uint8_t * iptr = buffer;
+	uint8_t * retbuffptr = ret_buffer;
 	STATUS_LED_ON;
 	FUN_PRINTF_DEBUG( "IRQL: %d\n", reqlen );
+	int remain = reqlen;
 	while( iptr - buffer < reqlen )	
 	{
 		uint8_t cmd = *(iptr++);
-		int remain = reqlen - (iptr - buffer);
 		
 		FUN_PRINTF_DEBUG( "CMD: %02x\n", cmd );
-    // Make sure there is plenty of space.
+		// Make sure there is plenty of space.
 		if( (ret_size-(retbuffptr - ret_buffer)) < 6 ) break;
 
 		if( programmer_mode == 0 )
@@ -100,7 +97,7 @@ static void HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret
 						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
 						uint32_t reply = 0;
 						int r = ReadWord( &state, addr, &reply );
-						FUN_PRINTF_DEBUG( "READING: %08x -> %08x\n", ((uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);), (retbuffptr[1] | retbuffptr[2]<<8 | (uint32_t)retbuffptr[3]<<16 | (uint32_t)retbuffptr[4]<<24) );
+						FUN_PRINTF_DEBUG( "READING: %08lx -> %08lx\n", ((uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24)), (retbuffptr[1] | retbuffptr[2]<<8 | (uint32_t)retbuffptr[3]<<16 | (uint32_t)retbuffptr[4]<<24) );
 						iptr += 4;
 						retbuffptr[0] = r;
 						if( r < 0 ) memset( &retbuffptr[1], 0, 4 );
@@ -317,6 +314,9 @@ static void HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret
 						iptr += len + 2;
 					}
 					break;
+				case 0xef:
+					ExitProgrammer();
+					return 0;
 				// Done
 				}
 			} else if( cmd == 0xff )
@@ -472,11 +472,11 @@ static void HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t* ret
 
 			break;
 		}
+		remain = reqlen - (iptr - buffer);
 	}
-
-	FUN_PRINTF_DEBUG( "IRQO: %d // EP: %d\n", retbuffptr - ret_buffer - 1, iptr - buffer );
-	ret_buffer[0] = (retbuffptr - ret_buffer) - 1;
+	FUN_PRINTF_DEBUG( "IRQO: %d // EP: %d\n", retbuffptr - ret_buffer, iptr - buffer );
 	STATUS_LED_OFF;
+	return (retbuffptr - ret_buffer);
 }
 
 #endif

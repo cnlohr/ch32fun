@@ -2,6 +2,21 @@
 #ifndef _TERMINALHELP_H
 #define _TERMINALHELP_H
 
+#ifndef TERMINAL_ACCENT_COLOR
+#define TERMINAL_ACCENT_COLOR 5;208 // Chose color from predefined palette
+// #define TERMINAL_ACCENT_COLOR 2;180;11;64  // Use R;G;B for color (can't be dimmed though)
+#endif
+
+#define STR_(x) #x
+#define STR(x) STR_(x)
+
+#define TERMIANL_INPUT_SENT "\x1b[1F\x1b[2K\x1b[2K\033[38;" STR(TERMINAL_ACCENT_COLOR) "m> "
+#define TERMINAL_SEND_LABEL "\n\x1b[2K\033[7m\033[1m\033[38;" STR(TERMINAL_ACCENT_COLOR) "mSend:\x1b[0m "
+#define TERMINAL_SEND_BUSY "\n\x1b[2K\033[7m\033[1m\033[2m\033[38;" STR(TERMINAL_ACCENT_COLOR) "mSend:\x1b[0m "
+#define TERMINAL_CLEAR_PREV "\x1b[1F\x1b[2K"
+#define TERMINAL_CLEAR_CUR "\x1b[2K\x1b[F"
+#define TERMINAL_DIM "\x1b[2m"
+
 #include <stdint.h>
 
 // Provides the following:
@@ -10,6 +25,8 @@ static void ResetKeyboardInput()      __attribute__((used));
 static uint64_t GetTimeMicroseconds() __attribute__((used));
 static int ReadKBByte()               __attribute__((used));
 static int IsKBHit()                  __attribute__((used));
+static int StdinIsConsole()           __attribute__((used));
+static int ReadKBInputToBuf( char * buf, size_t len, char stop_char, uint8_t do_flush ) __attribute((used));
 
 #if defined(WINDOWS) || defined(WIN32) || defined(_WIN32)
 
@@ -84,6 +101,12 @@ static int ReadKBByte()
 	}
 }
 
+static int StdinIsConsole()
+{
+	DWORD mode;
+	return GetConsoleMode( GetStdHandle( STD_INPUT_HANDLE ), &mode ) != 0;
+}
+
 #else
 
 #include <sys/ioctl.h>
@@ -155,9 +178,36 @@ static int IsKBHit()
 	return !!byteswaiting;
 }
 
+static int StdinIsConsole()
+{
+	return isatty( fileno(stdin) );
+}
 
 #endif
 
+static int ReadKBInputToBuf( char * buf, size_t len, char stop_char, uint8_t do_flush )
+{
+	int buf_pos = 0;
+	if( do_flush ) fflush(stdin);
+	while( 1 )
+	{
+		if( IsKBHit() )
+		{
+			int byte = ReadKBByte();
+			if( byte == stop_char )
+			{
+				buf[buf_pos] = '\0';
+				return buf_pos;
+			}
+			else if( byte == 8 && buf_pos ) // backspace
+			{
+				buf[--buf_pos] = '\0';
+			}
+			else if( buf_pos < len-1 ) buf[buf_pos++] = (char)byte;
+		}
+	}
+	return 0;
+}
 
 #endif
 
