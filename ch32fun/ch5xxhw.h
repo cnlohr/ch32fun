@@ -1210,7 +1210,8 @@ typedef enum
 #define R16_PB_INT_EN       (*((vu16*)0x40001092))    // RW, GPIO PB interrupt enable
 #define R32_GPIO_INT_MODE   (*((vu32*)0x40001094))    // RW, GPIO interrupt mode: 0=level action, 1=edge action
 #define R16_PA_INT_MODE     (*((vu16*)0x40001094))    // RW, GPIO PA interrupt mode: 0=level action, 1=edge action
-#define R16_PB_INT_MODE     (*((vu16*)0x40001096))    // RW, GPIO PB interrupt mode: 0=level action, 1=edge action
+#define R16_PA_INT_EDGE_TYPE (*((vu16*)0x40001096))    // RW, GPIO PA interrupt mode: 0=level action, 1=edge action
+#define R16_PB_INT_MODE     (*((vu16*)0x40001096))    // TODO: Is this wrong?RW, GPIO PB interrupt mode: 0=level action, 1=edge action
 #define R32_GPIO_INT_IF     (*((vu32*)0x4000109C))    // RW1, GPIO interrupt flag
 #define R16_PA_INT_IF       (*((vu16*)0x4000109C))    // RW1, GPIO PA interrupt flag
 #define R16_PB_INT_IF       (*((vu16*)0x4000109E))    // RW1, GPIO PB interrupt flag
