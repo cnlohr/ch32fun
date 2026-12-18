@@ -2317,7 +2317,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 					// On the v2xx, v3xx, you also need to make sure FLASH->STATR & 2 is not set.  This is only an issue when running locally.
 					// Sectors larger than 256 bytes are programmed 256 bytes at a time.
 					if( is_flash && sectorsize > 256 && ( ( j + 1 ) % 64 ) == 0 && ( j + 1 ) < sectorsize / 4 &&
-					    ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) )
+					    ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) ) // TODO: This doesn't apply to v20x, v30x?
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 						if( MCF.WaitForFlash ) MCF.WaitForFlash( dev );
@@ -2329,7 +2329,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 
 				if( is_flash )
 				{
-					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x )
+					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) // TODO: This doesn't apply to v20x, v30x?
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 					}

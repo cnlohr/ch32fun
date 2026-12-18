@@ -266,7 +266,7 @@ const struct RiscVChip_s ch32v305 = {
 
 const struct RiscVChip_s ch32v4x7 = {
 	.name_str = "CH32V4x7",
-	.family_id = CHIP_CH32V30x,
+	.family_id = CHIP_CH32V30x, // Need to update with appropriate family ID.
 	.model_id = 0x4670,
 	.ram_base = 0x20000000,
 	.ram_size = 200*1024,
