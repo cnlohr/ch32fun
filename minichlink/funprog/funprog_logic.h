@@ -5,7 +5,7 @@
 static const uint16_t capabilities = (PROGRAMMER_TYPE << 12) | CAPABILITIES;
 static uint8_t programmer_mode;
 static struct SWIOState state;
-
+#error xxx
 #if defined(UPDI_SUPPORT) && UPDI_SUPPORT
 static struct UPDIState updi;
 #endif
@@ -35,6 +35,8 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 		FUN_PRINTF_DEBUG( "CMD: %02x\n", cmd );
 		// Make sure there is plenty of space.
 		if( (ret_size-(retbuffptr - ret_buffer)) < 6 ) break;
+
+		if( cmd == 0xff ) break;
 
 		if( programmer_mode == 0 )
 		{
@@ -319,9 +321,6 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 					return 0;
 				// Done
 				}
-			} else if( cmd == 0xff )
-			{
-				break;
 			}
 			else
 			{
@@ -357,10 +356,9 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 				}
 			}
 		}
+#if UPDI_SUPPORT
 		else if( programmer_mode == 1 )
 		{
-			if( cmd == 0xff ) break;
-#if UPDI_SUPPORT
 			switch( cmd )
 			{
 			case 0xfe:
@@ -456,16 +454,49 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 				break;
 			}
 			default:
-#else
-			{
-#endif
 				*(retbuffptr++) = 0xfe;
 				*(retbuffptr++) = cmd;
 				break;
 			}
 		}
+#endif
+#if DAP_SUPPORT
+		else if( programmer_mode == 2 )
+		{
+			switch( cmd )
+			{
+			case 0xfe:
+			{
+				cmd = *(iptr++);
+				if( cmd == 0xfd )
+				{
+					SwitchMode( &iptr, &retbuffptr );
+				}
+				break;
+			}
+			case 0x90:
+			{
+				POWER_SETUP;
+				int r = InitializeSWDDAP( &state );
+				if( cmd == 0x0e )
+					*(retbuffptr++) = (uint8_t)r;
+				break;
+			}
+			}
+		}
+#endif
 		else
 		{
+			if( cmd == 0xff ) break;
+			if( cmd == 0xfe )
+			{
+				cmd = *(iptr++);
+				if( cmd == 0xfd )
+				{
+					SwitchMode( &iptr, &retbuffptr );
+				}
+			}
+
 			// Unknown Programmer
 			*(retbuffptr++) = 0;
 			*(retbuffptr++) = programmer_mode;
