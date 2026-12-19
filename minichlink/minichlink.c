@@ -248,6 +248,20 @@ int main( int argc, char ** argv )
 	// PostSetupConfigureInterface( dev );
 
 	int iarg = 1;
+	// Check on the same connection that will execute any following writes.
+	if( argc > 1 && strcmp( argv[1], "--expect-chip" ) == 0 )
+	{
+		if( argc < 3 || !iss->target_chip ||
+			strcmp( iss->target_chip->name_str, argv[2] ) != 0 )
+		{
+			fprintf( stderr, "Expected chip %s, detected %s. Aborting.\n",
+				argc >= 3 ? argv[2] : "(missing)",
+				iss->target_chip ? iss->target_chip->name_str : "(unknown)" );
+			if( MCF.Exit ) MCF.Exit( dev );
+			return -1;
+		}
+		iarg = 3;
+	}
 	const char * lastcommand = 0;
 	for( ; iarg < argc; iarg++ )
 	{
@@ -1075,6 +1089,7 @@ keep_going:
 
 help:
 	fprintf( stderr, "Usage: minichlink [args]\n" );
+	fprintf( stderr, " --expect-chip NAME  Require exact detected part name before commands (must be first)\n" );
 	fprintf( stderr, " single-letter args may be combined, i.e. -3r\n" );
 	fprintf( stderr, " multi-part args cannot.\n" );
 	fprintf( stderr, " -3 Enable 3.3V\n" );
