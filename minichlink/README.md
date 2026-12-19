@@ -56,7 +56,7 @@ Usage: minichlink [args]
 
 Minichlink has support for a variety of programmers, but one of them is not like the others. Funprog is a custom programmer protocol that is used in multiple firmwares for boards based on ESP32, CH32V003, CH570 and even good old ATMEGA (Arduino UNO, Nano, Pro Micro). Any of them can be used for all minichlink functions with all supported target chips.
 
-Programmer auto detection of funprog will only work for USB HID, for Serial and Websocket transports you will have to specify the port/address manually using this format: ``./minichlink -C funprog -c s:/dev/ttyUSB0`` for Serial and ``./minichlink -C funprog -c w:192.168.0.1`` for Websocket.
+Programmer auto detection of funprog will only work for USB HID, for Serial and Websocket transports you will have to specify the port/address manually using this format: ``./minichlink -C funprog -c s:/dev/ttyUSB0`` for Serial and ``./minichlink -C funprog -c w:192.168.0.1`` for Websocket. For websocket you can use MDNS auto detection by doing ``./minichlink -C funprogw``.
 
 Also different funprog firmwares have different additional settings that can be changed using ``-X`` command. You can enable/disable CDC UART, enter credentials to connect to your WiFi, control onboard RGB leds and more. Check readme file of a specific firmware version you're using.
 
@@ -65,3 +65,13 @@ Also different funprog firmwares have different additional settings that can be 
 Serial drivers for Windows and MacOS are weird, so expect it to work worse, slower than on linux or simply not work at all.
 
 USB and Websocket should work the same across all platforms. For USB HID on linux don't forget to set udev rules for a specific PID/VID or you will probably have to use minichlink with ``sudo``.
+
+## TODO:
+
+- [ ] Auto discovery mode where it looks for every programmer available and lets user choose one
+- [ ] Human readable option bytes for CH32, the same way it is done for CH5xx
+- [ ] Flashing progress visualization of some kine for CH32, either the same as for CH5xx, or make both better (progress bar?)
+- [ ] Option for writing cleanly (perform whole-chip erase)
+- [ ] Option to verify flash after writing
+- [ ] Optimize flash writing for CH32
+- [ ] Add manual chip selector, for example to be able to perform unbrick

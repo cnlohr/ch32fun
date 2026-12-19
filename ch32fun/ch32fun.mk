@@ -26,6 +26,8 @@ else ifneq ($(shell $(WHICH) riscv-none-elf-gcc 2>$(NULLDEV)),)
 	PREFIX_DEFAULT:=riscv-none-elf
 else ifneq ($(shell $(WHICH) riscv64-linux-gnu-gcc 2>$(NULLDEV)),)
 	PREFIX_DEFAULT:=riscv64-linux-gnu
+else ifneq ($(shell $(WHICH) riscv32-pico-elf-gcc 2>$(NULLDEV)),)
+	PREFIX_DEFAULT:=riscv32-pico-elf
 else ifeq ($(OS_NAME),netbsd)
 	# assume using pkgsrc/cross/riscv64-none-elf-gcc and
 	# pkgsrc/cross/riscv64-none-elf-binutils
@@ -175,6 +177,7 @@ else ifeq ($(findstring CH32V20,$(TARGET_MCU)),CH32V20) # CH32V203
 	# Package
 	ifeq ($(findstring 203RB, $(TARGET_MCU_PACKAGE)), 203RB)
 		CFLAGS+=-DCH32V20x_D8
+		MCU_PACKAGE:=4
 	else ifeq ($(findstring 208, $(TARGET_MCU_PACKAGE)), 208)
 		CFLAGS+=-DCH32V20x_D8W
 		MCU_PACKAGE:=3
@@ -207,11 +210,13 @@ else ifeq ($(findstring CH32V20,$(TARGET_MCU)),CH32V20) # CH32V203
 	endif
 
 	# MCU EXT Flash
-	ifeq ($MCU_PACKAGE,1)
+	ifeq ($(MCU_PACKAGE),1)
 		EXT_ORIGIN:=0x08010000
-	else ifeq ($MCU_PACKAGE,2)
+	else ifeq ($(MCU_PACKAGE),2)
 		EXT_ORIGIN:=0x08008000
-	else ifeq ($MCU_PACKAGE,3)
+	else ifeq ($(MCU_PACKAGE),3)
+		EXT_ORIGIN:=0x08020000
+	else ifeq ($(MCU_PACKAGE),4)
 		EXT_ORIGIN:=0x08020000
 	endif
 
@@ -422,7 +427,7 @@ gdbserver :
 	-$(MINICHLINK)/minichlink -baG
 
 gdbclient :
-	gdb-multiarch $(TARGET).elf -ex "target remote :3333"
+	gdb-multiarch $(TARGET).elf -ex "set osabi none" -ex "target remote :3333"
 
 clangd :
 	$(MAKE) clean

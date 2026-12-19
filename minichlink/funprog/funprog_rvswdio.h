@@ -60,6 +60,10 @@ enum ProtocolSpeed {
 	PROTOCOL_SPEED_CUSTOM = 3,
 };
 
+#ifndef FUNPROG_SWIO_ADDITIONAL_STATE
+#define FUNPROG_SWIO_ADDITIONAL_STATE
+#endif
+
 struct SWIOState
 {
 	// Set these before calling any functions
@@ -69,6 +73,8 @@ struct SWIOState
 	int opmode; // 0 for undefined, 1 for SWIO, 2 for SWD
 	enum RiscVChip target_chip_type;
 	int sectorsize;
+
+	FUNPROG_SWIO_ADDITIONAL_STATE
 
 	// Zero the rest of the structure.
 	uint32_t statetag;
@@ -149,9 +155,15 @@ extern int ch5xx_write_flash_using_microblob(struct SWIOState * iss, uint32_t st
 #define DMSHDWCFGR     0x7E
 
 #ifndef __CH32V00x_H
+#ifndef FLASH_STATR_WRPRTERR
 #define FLASH_STATR_WRPRTERR       ((uint32_t)0x00000010)
+#endif
+#ifndef CR_PAGE_PG
 #define CR_PAGE_PG                 ((uint32_t)0x00010000)
+#endif
+#ifndef CR_BUF_LOAD
 #define CR_BUF_LOAD                ((uint32_t)0x00040000)
+#endif
 #ifndef FLASH_CTLR_MER
 #define FLASH_CTLR_MER             ((uint16_t)0x0004)     /* Mass Erase */
 #endif
@@ -498,6 +510,7 @@ static int DetermineChipTypeAndSectorInfo( struct SWIOState * iss, uint8_t * rep
 				case 0x303:
 				case 0x305:
 				case 0x307:
+				case 0x317:
 					iss->target_chip_type = CHIP_CH32V30x;
 					iss->sectorsize = 256;
 					break;
