@@ -16,6 +16,7 @@ The exe here is pretty compact and contains everything except for the libusb dri
 
 ```
 Usage: minichlink [args]
+ --expect-chip NAME  Require exact detected part name before commands (must be first)
  single-letter args may be combined, i.e. -3r
  multi-part args cannot.
  -3 Enable 3.3V

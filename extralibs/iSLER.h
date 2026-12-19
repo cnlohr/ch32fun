@@ -54,6 +54,16 @@
 
 */
 
+#ifndef CH32FUN_ISLER_H
+#define CH32FUN_ISLER_H
+
+// Experimental CH592 startup profile. Enable explicitly in funconfig.h.
+// This changes system power settings. Select once at boot, before interrupts,
+// and power-cycle before changing profiles. The dBm rating is nominal.
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(FUNCONF_ISLER_CH592_HIGH_POWER) && FUNCONF_ISLER_CH592_HIGH_POWER
+#define ISLER_CH592_POWER_9_DBM 0xbfu
+#endif
+
 // 2025-12-25 function rename.
 #define RFCoreInit iSLERInit
 #define Frame_TX   iSLERTX
@@ -139,15 +149,15 @@
 #define CRCINIT2           BB22
 #define CRCPOLY2           BB23
 #define ACCESSADDRESS2     BB24
-#define TMR0               LL25 // 5 count down timers, at 2MHz.
+#define ISLER_TMR0         LL25 // 5 count down timers, at 2MHz.
 #define INT_ISLER_TMR0     (1 << 17)
-#define TMR1               LL26
+#define ISLER_TMR1         LL26
 #define INT_ISLER_TMR1     (1 << 18)
-#define TMR2               LL27
+#define ISLER_TMR2         LL27
 #define INT_ISLER_TMR2     (1 << 19)
-#define TMR3               LL28
+#define ISLER_TMR3         LL28
 #define INT_ISLER_TMR3     (1 << 20)
-#define TMR4               LL29
+#define ISLER_TMR4         LL29
 #define INT_ISLER_TMR4     (1 << 21)
 #define TXBUF              LL30
 #define RXBUF              LL31
@@ -175,9 +185,9 @@
 #define RSSI               BB12 // ? couldn't find it, not sure
 // This may be the same on all chips, but only confirmed on ch571/3 so far
 #define BBINT_EN           BB13
-#define TMR0               LL24
+#define ISLER_TMR0         LL24
 #define INT_ISLER_TMR0     (1 << 14)
-#define TMR1               LL25
+#define ISLER_TMR1         LL25
 #define INT_ISLER_TMR1     (1 << 15)
 // Registers LL26 - LL31 appear to be hardwired zero
 // Writing seems harmless and simplifies the code flow
@@ -194,11 +204,11 @@
 #define ACCESSADDRESS1     BB2
 #define CTRL_TX            BB11
 #define RSSI               BB12
-#define TMR0               LL25 // 3 count down timers, at 2MHz.
+#define ISLER_TMR0         LL25 // 3 count down timers, at 2MHz.
 #define INT_ISLER_TMR0     (1 << 13)
-#define TMR1               LL26
+#define ISLER_TMR1         LL26
 #define INT_ISLER_TMR1     (1 << 14)
-#define TMR2               LL27
+#define ISLER_TMR2         LL27
 #define INT_ISLER_TMR2     (1 << 15)
 #define TXBUF              LL28
 #define RXBUF              LL29
@@ -219,15 +229,15 @@
 #define ACCESSADDRESS1     BB2
 #define CTRL_TX            BB11
 #define RSSI               BB12
-#define TMR0               LL25
+#define ISLER_TMR0         LL25
 #define INT_ISLER_TMR0     (1 << 17)
-#define TMR1               LL26
+#define ISLER_TMR1         LL26
 #define INT_ISLER_TMR1     (1 << 18)
-#define TMR2               LL27
+#define ISLER_TMR2         LL27
 #define INT_ISLER_TMR2     (1 << 19)
-#define TMR3               LL28
+#define ISLER_TMR3         LL28
 #define INT_ISLER_TMR3     (1 << 20)
-#define TMR4               LL29
+#define ISLER_TMR4         LL29
 #define INT_ISLER_TMR4     (1 << 21)
 #define TXBUF              LL30
 #define RXBUF              LL31
@@ -246,11 +256,11 @@
 #define ACCESSADDRESS1     BB2
 #define CTRL_TX            BB11
 #define RSSI               BB12
-#define TMR0               LL25 // 3 count down timers, at 2MHz.
+#define ISLER_TMR0         LL25 // 3 count down timers, at 2MHz.
 #define INT_ISLER_TMR0     (1 << 13)
-#define TMR1               LL26
+#define ISLER_TMR1         LL26
 #define INT_ISLER_TMR1     (1 << 14)
-#define TMR2               LL27
+#define ISLER_TMR2         LL27
 #define INT_ISLER_TMR2     (1 << 15)
 #define TXBUF              LL28
 #define RXBUF              LL29
@@ -269,6 +279,24 @@
 #define CTRL_CFG_START_TX  0x800000
 #else
 #error "MCU_TARGET selected in Makefile is not supported"
+#endif
+
+// Keep the original LL->TMRn shorthand where it doesn't shadow an MCU
+// timer peripheral. New code should use LL->ISLER_TMRn on all targets.
+#ifndef TMR0
+#define TMR0 ISLER_TMR0
+#endif
+#ifndef TMR1
+#define TMR1 ISLER_TMR1
+#endif
+#if defined(ISLER_TMR2) && !defined(TMR2)
+#define TMR2 ISLER_TMR2
+#endif
+#if defined(ISLER_TMR3) && !defined(TMR3)
+#define TMR3 ISLER_TMR3
+#endif
+#if defined(ISLER_TMR4) && !defined(TMR4)
+#define TMR4 ISLER_TMR4
 #endif
 
 #ifdef CH32V208
@@ -448,7 +476,7 @@ uint8_t channel_map[] = {1,2,3,4,5,6,7,8,9,10,12,13,14,15,16,17,18,19,20,21,22,2
 #define PHY_S2 4
 #define PHY_S8 8
 
-void iSLERSetMode(uint16_t mode);
+void iSLERSetMode(uint32_t mode);
 void iSLERStop();
 
 ISLER_BUF_ATTR uint32_t LLE_BUF[0x110];
@@ -493,6 +521,38 @@ typedef struct {
 } LinkConfig_t;
 volatile LinkConfig_t gs_iSLERLink;
 
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(ISLER_CH592_POWER_9_DBM)
+#define ISLER_CH592_ADV_POWER 1
+static uint8_t isler_ch592_high_power;
+
+typedef struct {
+	uint8_t active, tx, rf23;
+} iSLERAdvertisingPower;
+
+// Call with the radio stopped and the LLE handler excluded. WCH changes
+// only the advertiser from 63/1 to 59/7. Keep the change through SCAN_RSP.
+static inline void iSLERBeginAdvertisingPower(iSLERAdvertisingPower *saved)
+{
+	saved->active = isler_ch592_high_power;
+	if(!saved->active) return;
+	uint32_t tx = BB->CTRL_TX;
+	uint32_t rf = RF->RF23;
+	saved->tx = (tx >> 25) & 63u;
+	saved->rf23 = (rf >> 24) & 7u;
+	BB->CTRL_TX = (tx & ~(63u << 25)) | (59u << 25);
+	RF->RF23 = rf | (7u << 24);
+}
+
+// Preserve controller status changes and unrelated trim bits across the event.
+static inline void iSLEREndAdvertisingPower(iSLERAdvertisingPower *saved)
+{
+	if(!saved->active) return;
+	BB->CTRL_TX = (BB->CTRL_TX & ~(63u << 25)) | ((uint32_t)saved->tx << 25);
+	RF->RF23 = (RF->RF23 & ~(7u << 24)) | ((uint32_t)saved->rf23 << 24);
+	saved->active = 0;
+}
+#endif
+
 
 #ifdef CH571_CH573
 __INTERRUPT
@@ -517,7 +577,7 @@ void LLE_IRQHandler() {
 	uint32_t status = LL->LLSTATUS;
 #ifdef CH571_CH573
 	if(status & (1<<9)) {
-		LL->TMR0 = 400;
+		LL->ISLER_TMR0 = 400;
 		BB->CTRL_TX = (BB->CTRL_TX & 0xfffffffc) | 2;
 		BB->CTRL_CFG |= 0x10000000;
 		status |= 1; // XXX TODO: Figure out which bit is the RX bit.
@@ -528,6 +588,11 @@ void LLE_IRQHandler() {
 #endif
 
 	asm volatile("fence" ::: "memory");
+#ifdef ISLER_CALLBACK_LLE
+	// A controller owning an AUTO transaction may consume the entire
+	// completion before the single-packet handler stops RX.
+	if(ISLER_CALLBACK_LLE(status)) return;
+#endif
 #if defined(INT_ISLER_TMR0) && defined(ISLER_CALLBACK_TMR0)
 	if(status & INT_ISLER_TMR0) ISLER_CALLBACK_TMR0();
 #endif
@@ -562,7 +627,38 @@ void LLE_IRQHandler() {
 	}
 }
 
+#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+// The eight AUTO timing words do not have usable power-on values.
+// A warm reset after running a different stack can mask this omission.
+// Leave the interleaved even words and LL1 (manual startup) alone.
+static inline void iSLERInitAutoTiming(void)
+{
+#ifdef CH591_CH592
+	LL->LL5 = 140;
+	LL->LL7 = 118;
+	LL->LL9 = 140;
+	LL->LL11 = 110;
+	LL->LL13 = 140;
+	LL->LL15 = 110;
+	LL->LL17 = 140;
+	LL->LL19 = 118;
+#else
+	LL->LL5 = 100;
+	LL->LL7 = 110;
+	LL->LL9 = 100;
+	LL->LL11 = 100;
+	LL->LL13 = 100;
+	LL->LL15 = 100;
+	LL->LL17 = 100;
+	LL->LL19 = 110;
+#endif
+}
+#endif
+
 void iSLERDevInit(uint8_t TxPower) {
+#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2 && !defined(FUNCONF_ISLER_LEGACY_AUTO)
+	iSLERInitAutoTiming();
+#endif
 #ifdef CH571_CH573
 	// Flipped from blob nomenclature so LLE_BUF is RX on all chips
 	DMA->DMA4 = (uint32_t)LLE_BUF2;
@@ -575,6 +671,18 @@ void iSLERDevInit(uint8_t TxPower) {
 	DMA->DMA3 |= 0x1000;
 	DMA->DMA0 |= 2;
 	DMA->DMA0 |= 0x20;
+#endif
+
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(ISLER_CH592_POWER_9_DBM)
+	isler_ch592_high_power = TxPower == ISLER_CH592_POWER_9_DBM;
+	if(isler_ch592_high_power) {
+		// WCH CH592 HAL startup masks. Keep the other system settings.
+		SYS_SAFE_ACCESS(
+			R32_MISC_CTRL |= 6u << 6;
+			R32_POWER_MANAG |= 1u << 20;
+		);
+		RF->RF18 |= 1u << 31;
+	}
 #endif
 
 #ifdef CH570_CH572
@@ -597,6 +705,10 @@ void iSLERDevInit(uint8_t TxPower) {
 	RF->RF10 = 0x480;
 
 #ifdef CH570_CH572
+#if MCU_PACKAGE == 2
+	// Leaving RF18 bit 17 set degrades CH572 reception at 2M.
+	RF->RF18 &= ~(1u << 17);
+#endif
 	BB->BBSTATUS = 0x2020c;
 	BB->BB15 = 0x50;
 	BB->CTRL_TX = (BB->CTRL_TX & 0x1ffffff) | (TxPower | 0x40) << 0x19;
@@ -626,6 +738,19 @@ void iSLERDevInit(uint8_t TxPower) {
 	BB->CTRL_TX = (BB->CTRL_TX & 0x81ffffff) | (TxPower & 0x3f) << 0x19;
 	uint32_t uVar3 = 0x1000000;
 	uint32_t uVar4 = RF->RF23 & 0xf8ffffff;
+	uint32_t bb15 = 0x2020c;
+#if defined(CH591_CH592) && MCU_PACKAGE == 2 && defined(ISLER_CH592_POWER_9_DBM)
+	if(isler_ch592_high_power) {
+		// Leave RF23[26:24] at 1, as in the lowest power range.
+		BB->CTRL_TX |= 1u << 31;
+
+		// BB15 adds 4 us before the preamble. Start TX eight half-us
+		// ticks earlier for scan requests and responses respectively.
+		bb15 = 0x20210;
+		LL->LL5 = 132;
+		LL->LL17 = 132;
+	} else
+#endif
 	if(TxPower < 29) { // ch585: 27
 		/* uVar3 and uVar4 are initialized properly already */
 	}
@@ -640,14 +765,15 @@ void iSLERDevInit(uint8_t TxPower) {
 		uVar3 = 0x7000000;
 	}
 	RF->RF23 = uVar4 | uVar3;
-	BB->BB15 = 0x2020c; // ch584/5
+	BB->BB15 = bb15;
 	BB->BB4 = (BB->BB4 & 0xffffffc0) | 0xe;
 #endif
 
 	NVIC->VTFIDR[3] = 0x14;
 }
 
-void iSLERSetMode(uint16_t mode) {
+__HIGH_CODE
+void iSLERSetMode(uint32_t mode) {
 #if !defined(CH571_CH573)
 	if(mode) {
 		BB->CTRL_CFG = DEVSETMODE_ON;
@@ -659,8 +785,9 @@ void iSLERSetMode(uint16_t mode) {
 	}
 #ifdef CH582_CH583
 	mode = (mode == 0) ? 0x80 : mode;
-#elif !defined(CH32V208)
-	mode |= 0x30000;
+#elif (defined(CH570_CH572) || defined(CH591_CH592)) && !defined(FUNCONF_ISLER_LEGACY_LL20)
+	// LL20 is a full word. Keep bits 16 and 17 even in idle mode.
+	mode |= 0x30000u;
 #endif
 #endif // ! CH571_CH573
 	LL->CTRL_MOD = mode;
@@ -672,9 +799,9 @@ uint32_t iSLERTXCTune(uint8_t channel) {
 	RF->TXTUNE_CTRL = (RF->TXTUNE_CTRL & 0xfffe00ff) | (0xbf00 + (channel_map[channel] << 8));
 	RF->RF1 |= 1;
 
-	LL->TMR0 = 8000;
+	LL->ISLER_TMR0 = 8000;
 	while(!(RF->TXCTUNE_CO_CTRL & (1 << 25)) || !(RF->TXCTUNE_CO_CTRL & (1 << 26))) {
-		if(LL->TMR0 == 0) {
+		if(LL->ISLER_TMR0 == 0) {
 			break;
 		}
 	}
@@ -760,8 +887,8 @@ void iSLERRXTune() {
 	RF->RF3 = (RF->RF3 & 0xffffffef) | 0x10;
 	RF->RF1 |= 0x1000;
 
-	LL->TMR0 = 100;
-	while(LL->TMR0 && ((RF->RXTUNE >> 8) & 1));
+	LL->ISLER_TMR0 = 100;
+	while(LL->ISLER_TMR0 && ((RF->RXTUNE >> 8) & 1));
 
 	tuneFilter = RF->RXTUNE & 0x1f;
 	RF->RF20 |= 0x10000;
@@ -799,6 +926,11 @@ void iSLERInit(uint8_t TxPower) {
 #endif
 	iSLERDevInit(TxPower);
 	iSLERTune();
+#if (defined(CH591_CH592) || defined(CH570_CH572)) && MCU_PACKAGE == 2
+	// On CH592 and CH572, leaving RF15 bit 29 set loses all TX on
+	// indexed channel 13 on both PHYs. Preserve the other trim fields.
+	RF->RF15 &= ~(1u << 29);
+#endif
 	NVIC->IPRIOR[0x15] |= 0x80;
 	NVIC_EnableIRQ(LLE_IRQn);
 }
@@ -923,9 +1055,19 @@ void iSLERLinkTX() {
 	iSLERStop();
 	iSLERSetMode(DEVMODE_TX);
 
-	// Wait for PLL tuning bit to clear (ensures radio has settled after mode switch)
-	// TODO: RF26 0x1000000 is for CH570/2, figure out this bit on the others
+#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+	// RF26 bit 24 can stay low throughout TX setup on CH572 and CH592.
+	// Bound the poll by 100 us of elapsed time. Use ms ticks so HCLK/8
+	// at 60 MHz retains the fractional tick per us. Keep a spin limit
+	// for callers that stop SysTick.
+	uint32_t start = funSysTick32();
+	const uint32_t limit = (Ticks_from_Ms(1) + 9u) / 10u;
+	for(uint32_t spins = Ticks_from_Us(100); spins && !(RF->RF26 & (1u << 24)); --spins) {
+		if(TimeElapsed32u(funSysTick32(), start) >= limit) break;
+	}
+#else
 	for( int timeout = Ticks_from_Us(100); !(RF->RF26 & 0x1000000) && timeout >= 0; timeout-- );
+#endif
 
 #if defined(CH584_CH585) || defined(CH591_CH592)
 	BB->CTRL_CFG = (gs_iSLERLink.phy_mode == PHY_2M) ? CTRL_CFG_PHY_2M: CTRL_CFG_PHY_1M;
@@ -934,6 +1076,7 @@ void iSLERLinkTX() {
 	tx_done = 0;
 	BB->CTRL_CFG |= CTRL_CFG_START_TX;
 	BB->CTRL_TX &= ~((1 << 0) | (1 << 1)); // TX specific: Clear bits 0-1
+	asm volatile("fence" ::: "memory"); // Publish the DMA frame before starting TX.
 	LL->LL0 = LL_TX;
 }
 
@@ -948,15 +1091,20 @@ void iSLERLinkRX(void) {
 	BB->CTRL_CFG = (gs_iSLERLink.phy_mode == PHY_2M) ? CTRL_CFG_PHY_2M: CTRL_CFG_PHY_1M;
 #endif
 
-	LL->LL0 = LL_RX;
 #ifndef ISLER_CALLBACK_RX
 	rx_ready = 0;
 #endif
+	LL->LL0 = LL_RX;
 }
 
 __HIGH_CODE
 void iSLERTX(uint32_t access_address, uint8_t txbuf[], size_t len, uint8_t channel, uint8_t phy_mode) {
-	txbuf[1] = (len > 257) ? 255 : len -2;
+	// len includes the two-byte header. Never underflow or truncate it.
+	if(!txbuf || len < 2 || len > 257) {
+		tx_done = 0;
+		return;
+	}
+	txbuf[1] = len - 2;
 	iSLERLinkConfig(access_address, channel, phy_mode, txbuf, /*auto_mode*/0);
 	iSLERLinkTX();
 
@@ -979,3 +1127,5 @@ void iSLERRX(uint32_t access_address, uint8_t channel, uint8_t phy_mode) {
 	iSLERLinkRX();
 	gs_iSLERLink.is_open = 0;
 }
+
+#endif // CH32FUN_ISLER_H
