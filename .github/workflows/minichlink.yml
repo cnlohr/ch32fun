@@ -38,6 +38,10 @@ jobs:
           make clean
           make -j$(nproc)
 
+      - name: Test minichlink GDB detach lifecycle
+        if: matrix.os == 'ubuntu-latest'
+        run: make -C minichlink test-gdb-detach
+
       - name: Build minichlink.exe (Windows cross-compile)
         if: matrix.os == 'ubuntu-latest'
         run: |

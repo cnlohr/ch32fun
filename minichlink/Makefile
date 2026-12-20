@@ -73,6 +73,12 @@ endif
 
 all : $(TOOLS)
 
+.PHONY: test-gdb-detach
+test-gdb-detach:
+	@tmp=$$(mktemp "$${TMPDIR:-/tmp}/minichlink-gdb-detach.XXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	$(CC) -std=gnu11 -I. test_microgdb_detach.c -o "$$tmp" && "$$tmp"
+
 # will need mingw-w64-x86-64-dev gcc-mingw-w64-x86-64
 minichlink.exe : $(C_S) $(H_S) Makefile
 	x86_64-w64-mingw32-gcc -o $@ $(C_S) $(LDFLAGS_WINDOWS) $(CFLAGS_WINDOWS) -DVERSION=\"$(VERSION)\"
