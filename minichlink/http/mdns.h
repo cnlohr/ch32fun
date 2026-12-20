@@ -20,7 +20,7 @@
 #include <string.h>
 
 #include <fcntl.h>
-#ifdef _WIN32
+#if defined(WINDOWS) || defined(WIN32) || defined(WIN64)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #define strncasecmp _strnicmp
@@ -1718,7 +1718,7 @@ open_client_sockets(int* sockets, int max_sockets, int port) {
 	return num_sockets;
 }
 
-#ifdef _WIN32
+#if defined(WINDOWS) || defined(WIN32) || defined(WIN64)
 #undef strncasecmp
 #endif
 
