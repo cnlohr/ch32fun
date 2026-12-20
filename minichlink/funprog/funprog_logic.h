@@ -94,7 +94,7 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 				{
 					if( remain >= 4 )
 					{
-						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
+						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
 						uint32_t reply = 0;
 						int r = ReadWord( &state, addr, &reply );
 						FUN_PRINTF_DEBUG( "READING: %08lx -> %08lx\n", ((uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24)), (retbuffptr[1] | retbuffptr[2]<<8 | (uint32_t)retbuffptr[3]<<16 | (uint32_t)retbuffptr[4]<<24) );
@@ -209,6 +209,24 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 						*(retbuffptr++) = r;
 					}
 					break;
+				case 0x14: // ReadBinaryBlob
+					if( remain >= 6 ) {
+						uint32_t length = iptr[4] | (iptr[5]<<8);
+						if( length <= (ret_size-(retbuffptr - ret_buffer) - 1) )
+						{
+							uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
+							int8_t r = ReadBinaryBlob( &state, addr, length, &retbuffptr[1] );
+							retbuffptr[0] = r;
+							if( r < 0 ) memset( &retbuffptr[1], 0, length );
+							retbuffptr += length + 1;
+						}
+						else
+						{
+							retbuffptr[0] = -100;
+						}
+						iptr += 6;
+					}
+					break;
 #if CH5xx_SUPPORT
 				case 0x20: //ch5xx_write_flash
 				case 0x21:
@@ -216,7 +234,7 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 					{
 						int8_t r = 0;
 						uint32_t length = iptr[4];
-						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
+						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
 						if( length == 0 ) length = 256;
 						if( cmd == 0x20 ) r = ch5xx_write_flash( &state, addr, (uint8_t*)&iptr[5], length );
 						else r = ch5xx_write_flash_using_microblob( &state, addr, (uint8_t*)&iptr[5], length ); 
@@ -240,19 +258,19 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 						uint32_t length = iptr[4] | (iptr[5]<<8);
 						if( length <= (ret_size-(retbuffptr - ret_buffer) - 1) )
 						{
-							uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
-							uint8_t reply[4];
-							int8_t r = ch5xx_read_eeprom( &state, addr, reply, length );
+							uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
+							// uint8_t reply[4];
+							int8_t r = ch5xx_read_eeprom( &state, addr, &retbuffptr[1], length );
 							retbuffptr[0] = r;
 							if( r < 0 ) memset( &retbuffptr[1], 0, length );
-							else memcpy(&retbuffptr[1], reply, 4);
+							// else memcpy(&retbuffptr[1], reply, 4);
 							retbuffptr += length + 1;
 						}
 						else
 						{
 							retbuffptr[0] = -100;
 						}
-						iptr += 8;
+						iptr += 6;
 					}
 					break;
 #endif
@@ -262,26 +280,26 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 						uint32_t length = iptr[4] | (iptr[5]<<8);
 						if( length <= (ret_size-(retbuffptr - ret_buffer) - 1) )
 						{
-							uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
-							uint8_t reply[4];
-							int8_t r = ch5xx_read_options_bulk( &state, addr, reply, length );
+							uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
+							// uint8_t reply[4];
+							int8_t r = ch5xx_read_options_bulk( &state, addr, &retbuffptr[1], length );
 							retbuffptr[0] = r;
 							if( r < 0 ) memset( &retbuffptr[1], 0, length );
-							else memcpy(&retbuffptr[1], reply, 4);
+							// else memcpy(&retbuffptr[1], reply, 4);
 							retbuffptr += length + 1;
 						}
 						else
 						{
 							retbuffptr[0] = -100;
 						}
-						iptr += 8;
+						iptr += 6;
 					}
 					break;
 #endif
 				case 0x25: //CH5xx Erase
 					if( remain >= 9 )
 					{
-						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
+						uint32_t addr = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
 						uint32_t len = (uint32_t)iptr[4] | ((uint32_t)iptr[5]<<8) | ((uint32_t)iptr[6]<<16) | ((uint32_t)iptr[7]<<24);
 						int8_t r = CH5xxErase( &state, addr, len, (enum MemoryArea)(iptr[8]));
 						iptr += 9;
@@ -298,7 +316,7 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 				case 0x28:
 					if( remain >= 4 )
 					{
-						uint32_t clock = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
+						uint32_t clock = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
 						int8_t r = ch5xx_set_clock( &state, clock );
 						iptr += 4;
 						*(retbuffptr++) = r;
@@ -337,7 +355,7 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 					{
 						cmd = (cmd >> 1) + 1; // Unshift from -1 to be able to read 0x7f
 						if( cmd >= DMPROGBUF0 && cmd <= DMPROGBUF7 ) state.statetag = STTAG( "XXXX" ); // Reset statetag in case we are writing to progbuf from outside
-						uint32_t data = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);;
+						uint32_t data = (uint32_t)iptr[0] | ((uint32_t)iptr[1]<<8) | ((uint32_t)iptr[2]<<16) | ((uint32_t)iptr[3]<<24);
 						MCFWriteReg32( &state, cmd, data );
 						iptr += 4;
 					}

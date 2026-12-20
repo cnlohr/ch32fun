@@ -425,7 +425,9 @@ int ch5xx_read_options_bulk(struct SWIOState * iss, uint32_t addr, uint8_t* buff
 		MCFDetermineChipType(dev);
 	}
 	enum RiscVChip chip = iss->target_chip_type;
-
+#if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
+	int need_align = buffer&3;
+#endif
 	int r;
 	uint32_t dmdata0;
 
@@ -444,7 +446,7 @@ int ch5xx_read_options_bulk(struct SWIOState * iss, uint32_t addr, uint8_t* buff
 	} else if (chip == CHIP_CH570) {
 		ch5xx_flash_addr(dev, 0xb, (addr | 0x40000));
 	}
-	
+
 	if (iss->statetag != STTAG("FOPB") || iss->statetag != STTAG("FVER")) {
 		if ((iss->statetag & 0xff) != 'F') {
 			MCFWriteReg32(dev, DMABSTRACTAUTO, 0x00000000); // Disable Autoexec.
@@ -477,7 +479,18 @@ for (uint32_t i = 0; i < len; i += 4) {
 			}
 			timeout--;
 		} while((dmdata0 & (1<<12)) && timeout);
-		MCFReadReg32(dev, BDMDATA0, (uint32_t*)(buffer + i));
+#if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
+		if (need_align)
+		{
+			uint32_t read = 0;
+			MCFReadReg32(dev, BDMDATA0, &read);
+			memcpy(buffer+i, &read, 4);
+		}
+		else
+#endif
+		{
+			MCFReadReg32(dev, BDMDATA0, (uint32_t*)(buffer + i));
+		}
 	}
 
 	ch5xx_flash_close(dev);
@@ -558,13 +571,19 @@ int ch5xx_read_uuid(struct SWIOState * iss, uint8_t * buffer) {
 		addr = 0x3F018;
 	}
 
-	int r = MCFReadWord(dev, addr, (uint32_t*)(buffer));
+	uint8_t local_buffer[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+
+	int r = MCFReadWord(dev, addr, (uint32_t*)(local_buffer));
 	if (r) {
 		return r;
 	}
-	r = MCFReadWord(dev, addr+4, (uint32_t*)(buffer+4));
+	r = MCFReadWord(dev, addr+4, (uint32_t*)(local_buffer+4));
 	if (r) {
 		return r;
+	}
+
+	for (int i = 0; i < 8; i++) {
+		buffer[i] = local_buffer[i];
 	}
 
 	return 0;

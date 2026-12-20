@@ -21,6 +21,8 @@ struct RiscVChip_s {
 	enum ProgProtocol protocol;	// Currently there are 2 distinct flashing protocols one is for CH32 chips and the other is for CH5xx chips
 	uint8_t no_autoexec; // Some chips seem to lack autoexec functionality in DM (3.12.8 in RISC-V External Debug Support manual)
 	uint16_t isp_id_mask; // ID to detect model of the chip using ISP bootloader
+	uint32_t options_addr; // Exact addres for Option Bytes
+	uint32_t def_options; // Default good value for Option Bytes for this chip
 };
 
 const struct RiscVChip_s* FindChip(uint32_t chip_id);
@@ -43,8 +45,8 @@ extern const struct RiscVChip_s ch32v208;
 extern const struct RiscVChip_s ch32v303;
 extern const struct RiscVChip_s ch32v305;
 extern const struct RiscVChip_s ch32v307;
-extern const struct RiscVChip_s ch32v4x7;
 extern const struct RiscVChip_s ch32v317;
+extern const struct RiscVChip_s ch32v4x7;
 extern const struct RiscVChip_s ch32h415;
 extern const struct RiscVChip_s ch32h416;
 extern const struct RiscVChip_s ch32h417;

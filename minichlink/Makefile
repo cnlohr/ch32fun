@@ -9,7 +9,7 @@ H_S:=cmdserver.h funconfig.h hidapi.h libusb.h microgdbstub.h minichlink.h seria
 # target remote :2345
 
 CFLAGS_WINDOWS:=-Os -s -Wall -Wno-unused-function -D_WIN32_WINNT=0x0600 -I. -Wall -DCH32V003 -DMINICHLINK
-LDFLAGS_WINDOWS:=-L. -lpthread -lusb-1.0 -lsetupapi -liphlpapi -lwsock32 -lws2_32
+LDFLAGS_WINDOWS:=-L. -lpthread -lusb-1.0 -lsetupapi -lws2_32 -liphlpapi
 ifeq ($(OS),Windows_NT)
 	RM = del /Q
 	HASHTOOL:=powershell -NoProfile -ExecutionPolicy Bypass -File win_version.ps1
