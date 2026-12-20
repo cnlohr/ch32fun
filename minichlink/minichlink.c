@@ -35,6 +35,7 @@ int DefaultConfigureReadProtection( void * dev, int one_if_yes_protect );
 void TestFunction(void * v );
 static void readCSR( void * dev, uint32_t csr );
 static int DefaultRebootIntoBootloader( void * dev );
+static int DefaultRescueOptionBytes( void * dev );
 struct MiniChlinkFunctions MCF;
 
 void * MiniCHLinkInitAsDLL( struct MiniChlinkFunctions ** MCFO, const init_hints_t* init_hints )
@@ -231,7 +232,7 @@ int main( int argc, char ** argv )
 	{
 		if( MCF.SetupInterface( dev ) < 0 )
 		{
-			fprintf( stderr, "Could not setup interface.\n" );
+			fprintf( stderr, "Could not communicate with chip.\n" );
 			return -33;
 		}
 		fprintf( stderr, "Interface Setup\n" );
@@ -394,9 +395,12 @@ keep_going:
 				if( MCF.HaltMode ) MCF.HaltMode( dev, HALT_MODE_HALT_AND_RESET );
 				if( MCF.ConfigureReadProtection )
 				{
-					fprintf(stderr, "This will erase the flash entirely!\n");
-					fprintf(stderr, "Press Enter to proceed, Ctrl+C to abort.");
-					while(!IsKBHit());
+					if( StdinIsConsole() )
+					{
+						fprintf(stderr, "This will erase the flash entirely!\n");
+						fprintf(stderr, "Press Enter to proceed, Ctrl+C to abort.");
+						while(!IsKBHit());
+					}
 					// TODO: revert after testing
 					MCF.ConfigureReadProtection( dev, 0 );
 				}
@@ -995,6 +999,7 @@ keep_going:
 				{
 					if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
 					{
+						if( !StdinIsConsole() ) return -99;
 						fprintf( stderr, "Curent data in BOOTLOADER will be rewritten.\nPress Enter to continue\n");
 						while(!IsKBHit());
 						ReadKBByte();
@@ -1033,6 +1038,7 @@ keep_going:
 			{
 				if( MCF.EnableDebug )
 				{
+					if( !StdinIsConsole() ) return -99;
 					fprintf( stderr, "This will disable debug module. And you will be only able to program the chip using the bootloader.\nPress Enter to continue\n");
 					while(!IsKBHit());
 					ReadKBByte();
@@ -1061,6 +1067,9 @@ keep_going:
 				break;
 			}
 			
+			case 'O':
+				DefaultRescueOptionBytes( dev );
+				break;
 		}
 		if( argchar && argchar[2] != 0 ) { argchar++; goto keep_going; }
 	}
@@ -1103,6 +1112,7 @@ help:
 	fprintf( stderr, " -p Disable Read Protection\n" );
 	fprintf( stderr, " -N Enable Debug Module\n" );
 	fprintf( stderr, " -n Disable Debug Module\n" );
+	fprintf( stderr, " -O Rescue option bytes (write default)\n" );
 	fprintf( stderr, " -S set FLASH/SRAM split [FLASH kbytes] [SRAM kbytes]\n" );
 	fprintf( stderr, " -w [binary image to write] [address, decimal or 0x, try0x08000000]\n" );
 	fprintf( stderr, " -r [output binary image] [memory address, decimal or 0x, try 0x08000000] [size, decimal or 0x, try 16384]\n" );
@@ -3728,6 +3738,7 @@ static int DefaultRebootIntoBootloader( void * dev )
 		&& iss->target_chip_type != CHIP_CH585
 		&& iss->target_chip_type != CHIP_CH59x )
 	{
+		if( !StdinIsConsole() ) return -99;
 		printf( "Press and hold bootloader button. Then press enter to proceed\n");
 		while( !IsKBHit() );
 		ReadKBByte();
@@ -3783,8 +3794,47 @@ static int DefaultRebootIntoBootloader( void * dev )
 		}
 	}
 	MCF.HaltMode = 0;
-	printf( "Chip is halted in bootloader mode. Press enter to proceed\n");
-	while(!IsKBHit());
-	ReadKBByte();
-  return 0;
+  if( StdinIsConsole() )
+  {
+		printf( "Chip is halted in bootloader mode. Press enter to proceed\n");
+		while(!IsKBHit());
+		ReadKBByte();
+  }
+
+	return 0;
+}
+
+static int DefaultRescueOptionBytes( void * dev )
+{
+	struct InternalState * iss = (struct InternalState*)(((struct ProgrammerStructBase*)dev)->internal);
+	int ret = 0;
+	if( iss->target_chip == NULL)
+	{
+		ret = MCF.DetermineChipType( dev );
+		if( ret ) return ret;
+	}
+	const struct RiscVChip_s * chip = iss->target_chip;
+
+	if( !chip->options_addr || !chip->def_options )
+	{
+		fprintf( stderr, "Missing option bytes info for this chip model.\n" );
+		return -1;
+	}
+
+	uint32_t current_word = 0;
+	MCF.ReadWord( dev, chip->options_addr, &current_word );
+
+	fprintf( stderr, "Current option bytes: %08x\nWill write default option bytes value: %08x\n",
+	         current_word, chip->def_options );
+
+	if( StdinIsConsole() )
+	{
+		fprintf(stderr, "Press Enter to proceed, Ctrl+C to abort.");
+		while(!IsKBHit());
+	}
+
+	// uint8_t word[4] = {chip->def_options>>24, chip->def_options>>16, chip->def_options>>8, chip->def_options};
+	MCF.WriteBinaryBlob( dev, chip->options_addr, 4, (uint8_t*)&chip->def_options );
+
+	return 0;
 }

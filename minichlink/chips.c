@@ -15,6 +15,8 @@ const struct RiscVChip_s ch32v003 = {
 	.options_size = 0x40,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x30cf5aa5,
 };
 
 const struct RiscVChip_s ch32v002 = {
@@ -32,6 +34,8 @@ const struct RiscVChip_s ch32v002 = {
 	.options_size = 256,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x08f75aa5,
 };
 
 const struct RiscVChip_s ch32v004 = {
@@ -49,6 +53,8 @@ const struct RiscVChip_s ch32v004 = {
 	.options_size = 256,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x08f75aa5,
 };
 
 const struct RiscVChip_s ch32v005 = {
@@ -66,6 +72,8 @@ const struct RiscVChip_s ch32v005 = {
 	.options_size = 256,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x08f75aa5,
 };
 
 const struct RiscVChip_s ch32v006 = {
@@ -83,6 +91,8 @@ const struct RiscVChip_s ch32v006 = {
 	.options_size = 256,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x08f75aa5,
 };
 
 const struct RiscVChip_s ch32v007 = {
@@ -100,6 +110,8 @@ const struct RiscVChip_s ch32v007 = {
 	.options_size = 256,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x08f75aa5,
 };
 
 const struct RiscVChip_s ch32x033 = {
@@ -118,6 +130,8 @@ const struct RiscVChip_s ch32x033 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x235a,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xe01f5aa5,
 };
 
 const struct RiscVChip_s ch32x035 = {
@@ -136,6 +150,8 @@ const struct RiscVChip_s ch32x035 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x235f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xe01f5aa5,
 };
 
 const struct RiscVChip_s ch32v103 = {
@@ -155,6 +171,8 @@ const struct RiscVChip_s ch32v103 = {
 	.protocol = PROTOCOL_DEFAULT,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x153f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32l103 = {
@@ -173,6 +191,8 @@ const struct RiscVChip_s ch32l103 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x253f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v203 = {
@@ -191,6 +211,8 @@ const struct RiscVChip_s ch32v203 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x193f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v205 = {
@@ -208,6 +230,8 @@ const struct RiscVChip_s ch32v205 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v208 = {
@@ -226,6 +250,8 @@ const struct RiscVChip_s ch32v208 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x198f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v303 = {
@@ -244,6 +270,8 @@ const struct RiscVChip_s ch32v303 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x173f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v305 = {
@@ -262,23 +290,8 @@ const struct RiscVChip_s ch32v305 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x175f,
-};
-
-const struct RiscVChip_s ch32v4x7 = {
-	.name_str = "CH32V4x7",
-	.family_id = CHIP_CH32V30x, // Need to update with appropriate family ID.
-	.model_id = 0x4670,
-	.ram_base = 0x20000000,
-	.ram_size = 200*1024,
-	.sector_size = 4096,
-	.flash_offset = 0x08000000,
-	.flash_size = 992*1024,
-	.bootloader_offset = 0x1FFF8000,
-	.bootloader_size = 28*1024,
-	.options_offset = 0x1FFFF800,
-	.options_size = 128,
-	.interface_speed = 0x01,
-	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v307 = {
@@ -297,6 +310,8 @@ const struct RiscVChip_s ch32v307 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x177f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
 };
 
 const struct RiscVChip_s ch32v317 = {
@@ -314,6 +329,27 @@ const struct RiscVChip_s ch32v317 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xc03f5aa5,
+};
+
+const struct RiscVChip_s ch32v4x7 = {
+	.name_str = "CH32V4x7",
+	.family_id = CHIP_CH32V30x, // Need to update with appropriate family ID.
+	.model_id = 0x4670,
+	.ram_base = 0x20000000,
+	.ram_size = 200*1024,
+	.sector_size = 4096,
+	.flash_offset = 0x08000000,
+	.flash_size = 992*1024,
+	.bootloader_offset = 0x1FFF8000,
+	.bootloader_size = 28*1024,
+	.options_offset = 0x1FFFF800,
+	.options_size = 128,
+	.interface_speed = 0x01,
+	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x40bf5aa5,
 };
 
 const struct RiscVChip_s ch32h415 = {
@@ -331,6 +367,8 @@ const struct RiscVChip_s ch32h415 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x00ff5aa5,
 };
 
 const struct RiscVChip_s ch32h416 = {
@@ -348,6 +386,8 @@ const struct RiscVChip_s ch32h416 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x00ff5aa5,
 };
 
 const struct RiscVChip_s ch32h417 = {
@@ -365,6 +405,8 @@ const struct RiscVChip_s ch32h417 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x00ff5aa5,
 };
 
 const struct RiscVChip_s ch32m030 = {
@@ -382,6 +424,8 @@ const struct RiscVChip_s ch32m030 = {
 	.options_size = 128,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_UNSUPPORTED,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x40bf5aa5,
 };
 
 const struct RiscVChip_s ch564 = {
@@ -478,6 +522,8 @@ const struct RiscVChip_s ch570 = {
 	.interface_speed = 0x03,
 	.protocol = PROTOCOL_CH5xx,
 	.isp_id_mask = 0x1370,
+	.options_addr = 0x3EFFC,
+	.def_options = 0x403a0040,
 };
 
 const struct RiscVChip_s ch571 = {
@@ -499,6 +545,8 @@ const struct RiscVChip_s ch571 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1371,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch572 = {
@@ -519,6 +567,8 @@ const struct RiscVChip_s ch572 = {
 	.interface_speed = 0x03,
 	.protocol = PROTOCOL_CH5xx,
 	.isp_id_mask = 0x1372,
+	.options_addr = 0x3EFFC,
+	.def_options = 0x403a0040,
 };
 
 const struct RiscVChip_s ch573 = {
@@ -540,6 +590,8 @@ const struct RiscVChip_s ch573 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1373,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch573q = {
@@ -560,6 +612,8 @@ const struct RiscVChip_s ch573q = {
 	.interface_speed = 0x02,
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch581 = {
@@ -581,6 +635,8 @@ const struct RiscVChip_s ch581 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1681,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch582 = {
@@ -602,6 +658,8 @@ const struct RiscVChip_s ch582 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1682,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch583 = {
@@ -623,6 +681,8 @@ const struct RiscVChip_s ch583 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1683,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch584 = {
@@ -644,6 +704,8 @@ const struct RiscVChip_s ch584 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1684,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch585 = {
@@ -665,6 +727,8 @@ const struct RiscVChip_s ch585 = {
 	.protocol = PROTOCOL_CH5xx,
 	.no_autoexec = 1,
 	.isp_id_mask = 0x1685,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch591 = {
@@ -685,6 +749,8 @@ const struct RiscVChip_s ch591 = {
 	.interface_speed = 0x03,
 	.protocol = PROTOCOL_CH5xx,
 	.isp_id_mask = 0x2291,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch592 = {
@@ -705,6 +771,8 @@ const struct RiscVChip_s ch592 = {
 	.interface_speed = 0x03,
 	.protocol = PROTOCOL_CH5xx,
 	.isp_id_mask = 0x2292,
+	.options_addr = 0x7EFFC,
+	.def_options = 0x4FFF0FD5,
 };
 
 const struct RiscVChip_s ch641 = {
@@ -722,6 +790,8 @@ const struct RiscVChip_s ch641 = {
 	.options_size = 0x40,
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0x30cf5aa5,
 };
 
 const struct RiscVChip_s ch643 = {
@@ -740,6 +810,8 @@ const struct RiscVChip_s ch643 = {
 	.interface_speed = 0x01,
 	.protocol = PROTOCOL_DEFAULT,
 	.isp_id_mask = 0x243f,
+	.options_addr = 0x1FFFF800,
+	.def_options = 0xe01f5aa5,
 };
 
 const struct RiscVChip_s ch645 = {

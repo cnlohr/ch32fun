@@ -40,6 +40,23 @@ struct cnsslinternal
 	int sock;
 };
 
+#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
+int WinsockInit()
+{
+	if( !did_wsa_init )
+	{
+		WSADATA wsa;
+		if( WSAStartup( MAKEWORD( 2, 2 ), &wsa ) != 0 )
+		{
+			fprintf( stderr, "WSAStartup failed.\n" );
+			return -1;
+		}
+		did_wsa_init = 1;
+	}
+	return 0;
+}
+#endif
+
 cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
 {
 	struct sockaddr_in serveraddr;
@@ -48,13 +65,7 @@ cnsslclient CNSSLMakeClient( const char * hostname, int portno, int encrypt )
 #if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 	if( !did_wsa_init )
 	{
-		WSADATA wsa;
-		if( WSAStartup( MAKEWORD( 2, 2 ), &wsa ) != 0 )
-		{
-			fprintf( stderr, "WSAStartup failed.\n" );
-			return 0;
-		}
-		did_wsa_init = 1;
+		if( WinsockInit() ) return 0;
 	}
 	SOCKET sockfd = socket(AF_INET, SOCK_STREAM, 0);
 	if( sockfd == INVALID_SOCKET )
@@ -155,7 +166,7 @@ void CNSSLClose( cnsslclient c )
 #if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
 	closesocket( intl->sock );
 #else
-  close( intl->sock );
+	close( intl->sock );
 #endif
 #else
 	if( intl->c )   SSL_shutdown(intl->c);
