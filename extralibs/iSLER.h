@@ -683,10 +683,8 @@ void iSLERSetMode(uint16_t mode) {
 	}
 #ifdef CH582_CH583
 	mode = (mode == 0) ? 0x80 : mode;
-#elif (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
-	// Bits 16 and 17 are needed for AUTO. Don't truncate them in mode.
-	LL->CTRL_MOD = (uint32_t)mode | 0x30000u;
-	return;
+#elif !defined(CH32V208)
+	mode |= 0x30000;
 #endif
 #endif // ! CH571_CH573
 	LL->CTRL_MOD = mode;
