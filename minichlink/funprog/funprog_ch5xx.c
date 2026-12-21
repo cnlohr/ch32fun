@@ -426,7 +426,7 @@ int ch5xx_read_options_bulk(struct SWIOState * iss, uint32_t addr, uint8_t* buff
 	}
 	enum RiscVChip chip = iss->target_chip_type;
 #if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
-	int need_align = buffer&3;
+	int need_align = ((uint32_t)buffer)&3;
 #endif
 	int r;
 	uint32_t dmdata0;

@@ -1183,7 +1183,7 @@ int ReadBinaryBlob( struct SWIOState * iss, uint32_t address_to_read_from, uint3
 	uint32_t rpos = address_to_read_from;
 	uint32_t rend = address_to_read_from + read_size;
 #if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
-	int need_align = blob&3;
+	int need_align = ((uint32_t)blob)&3;
 #endif
 
 	while( rpos < rend )
