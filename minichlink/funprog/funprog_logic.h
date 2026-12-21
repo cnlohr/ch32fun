@@ -337,7 +337,7 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 					return 0;
 				// Done
 				}
-			} else if( cmd == 0xff )
+			} else if( !cmd || cmd == 0xff )
 			{
 				break;
 			}
