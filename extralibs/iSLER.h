@@ -648,6 +648,7 @@ void iSLERDevInit(uint8_t TxPower) {
 }
 
 void iSLERSetMode(uint16_t mode) {
+	uint32_t mode_flags = 0;
 #if !defined(CH571_CH573)
 	if(mode) {
 		BB->CTRL_CFG = DEVSETMODE_ON;
@@ -660,10 +661,10 @@ void iSLERSetMode(uint16_t mode) {
 #ifdef CH582_CH583
 	mode = (mode == 0) ? 0x80 : mode;
 #elif !defined(CH32V208)
-	mode |= 0x30000;
+	mode_flags = 0x30000u;
 #endif
 #endif // ! CH571_CH573
-	LL->CTRL_MOD = mode;
+	LL->CTRL_MOD = mode | mode_flags;
 }
 
 uint32_t iSLERTXCTune(uint8_t channel) {
