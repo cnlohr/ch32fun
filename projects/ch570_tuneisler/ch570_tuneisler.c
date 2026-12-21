@@ -39,7 +39,7 @@ uint32_t scanplan[MAX_CHANNELS] = {
 
 // On some chips, the iSLER buffer needs to be in a special section of memory.
 // This section may be uninitialized, so we manually copy our initial data into it at runtime.
-ISLER_BUF_ATTR uint8_t adv[256];
+ISLER_BUF_ATTR uint8_t adv[18];
 
 int8_t lastRSSI[MAX_CHANNELS];
 int setChannel;
@@ -70,6 +70,10 @@ void CollabTX( collabtimer * c, int channel, uint32_t marker )
 {
 	*((uint32_t*)(adv+8)) = marker;
 	//printf( "TX on %d %d\n", channel, (int)marker );
+	iSLERTX( ACCESS_ADDRESS, adv, sizeof(adv), scanplan[channel], PHY_MODE);
+	Delay_Us(5);
+	iSLERTX( ACCESS_ADDRESS, adv, sizeof(adv), scanplan[channel], PHY_MODE);
+	Delay_Us(5);
 	iSLERTX( ACCESS_ADDRESS, adv, sizeof(adv), scanplan[channel], PHY_MODE);
 	iSLERRX( ACCESS_ADDRESS, scanplan[setChannel], PHY_MODE);
 }
