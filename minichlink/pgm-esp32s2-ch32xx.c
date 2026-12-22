@@ -299,7 +299,10 @@ int ESPReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_
 			int i;
 			for( i = 0; i < words_this_group; i++ )
 			{
-				if( resp[0] ) return resp[0];
+				if( resp[0] )
+				{
+					return resp[0];
+				}
 				memcpy( blob_2, resp + 1, 4 );
 				resp += 5;
 				blob_2 += 4;
@@ -308,7 +311,6 @@ int ESPReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_
 		}
 		w++;
 	}
-
 	if( read_size > 0 )
 	{
 		r = DefaultReadBinaryBlob( dev, address_to_read_from_2, read_size, blob_2 );
@@ -438,7 +440,6 @@ int ESPFlushLLCommands( void * dev )
 		printf("\n" );
 #endif
 
-		// fprintf( stderr, "Flushing commands: 0x%02x, %d\n", descriptor, eps->commandplace );
 		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size+sizeof(eps->commandbuffer.hid.header) );
 
 		if( r < 0 )
@@ -2277,7 +2278,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	if( (eps->dev_version >> 8) > 4 )
 	{
 		eps->commandbuffersize = 264;
-		eps->replybuffersize = 252;
+		eps->replybuffersize = 250;
 		MCF.DetermineChipType = ESPDetermineChipType;
 		// MCF.SetClock = ESPSetClock;
 		MCF.SetClock = CH5xxSetClock; // Temporary fallback to generic function, untill we update the programmer firmware

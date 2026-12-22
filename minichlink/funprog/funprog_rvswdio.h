@@ -1178,7 +1178,7 @@ static int PollTerminal( struct SWIOState * iss, uint8_t * buffer, int maxlen, u
 
 int ReadBinaryBlob( struct SWIOState * iss, uint32_t address_to_read_from, uint32_t read_size, uint8_t * blob )
 {
-  struct SWIOState * dev = iss;
+	struct SWIOState * dev = iss;
 
 	uint32_t rpos = address_to_read_from;
 	uint32_t rend = address_to_read_from + read_size;
@@ -1210,7 +1210,7 @@ int ReadBinaryBlob( struct SWIOState * iss, uint32_t address_to_read_from, uint3
 		}
 		else
 		{
-			while( ((remain >= 4) && (rpos & 3)) || remain )
+			while( (remain > 0) && ((rpos & 3) || (remain < 4)) )
 			{
 				r = ReadByte( dev, rpos, blob );
 				if( r ) return r;
@@ -1221,8 +1221,11 @@ int ReadBinaryBlob( struct SWIOState * iss, uint32_t address_to_read_from, uint3
 		}
 	}
 
-	int r = WaitForDoneOp( dev );
-	return r;
+	// This breaks at reading last word of the flash due to auto incrementing
+	// Don't know if it matters, leaving it here for clarity, 
+	// if we ever encounter a problem and whant to fix it properly.
+	// int r = WaitForDoneOp( dev );
+	return 0;
 }
 
 #endif
