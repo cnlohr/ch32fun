@@ -1,8 +1,8 @@
-7f4f971b27cd6b13a386373b704e0b36c31e3808
-b65df9374950e576a13135abcc30f4da0fa32ed8  minichlink.c
+eeb071b15b89692f8de0cde77923ee445aaa6ae5
+3f0cc1187057cd1d8e7d252739c935d6e52d6c1a  minichlink.c
 c603fce57d69d2acdf529fe905ff80db95b67f4b  pgm-wch-linke.c
 e42183ec2451831479868f42d9aa8eef1319bfbb  pgm-wch-isp.c
-594e2789f4b79f38e843313e112e5a70be9a4909  pgm-esp32s2-ch32xx.c
+16802240b884d070c415b1e246bcb87bb0b4a065  pgm-esp32s2-ch32xx.c
 56c5e2fa2e82f8f150f81475f540b60d22147956  nhc-link042.c
 8a4ad0447fb5a3b2ec6b4b1d1393fc66edb0933c  ardulink.c
 1a94cd820398ee1b463206fc52e2ba8c23f45b84  serial_dev.c
@@ -17,7 +17,7 @@ d1839dc1a0e9fa572f9db9648a15aaf5de1eba75  ch5xx.c
 a493df973ed6e267ff7bc5ea8e8c50a3d9ffeb6c  funconfig.h
 4734f389163e4bf6703c21f6ab0438f51e5af86a  hidapi.h
 27bbc6146914ce608b1cd006e672fc1d84de81b3  libusb.h
-a1ccb64d478cb00cb07d05c9f639ffd2089d7812  microgdbstub.h
+27d1aa13480bb92b6f5a79401da5d86fa646e2e1  microgdbstub.h
 a6a0f0fab12ef0b0f2e6aa9f53bbbed4f65611c5  minichlink.h
 1118558f432fd30000b9f2d946f9b4b6b32ba174  serial_dev.h
 7eac46132730447aefef4d078c3a44ad100a7030  terminalhelp.h
@@ -26,5 +26,5 @@ d6b9d7caf3983cac7d646c2417bb3984134abf09  ch5xx.h
 210f1bd6bddfbdf9f7eece33ba60df2788109847  http/cnsslclient.h
 a5100e5eabd7a2a79166074dc55b41daf136d7e4  http/cnhttpclient.h
 72b7761ead3fefbb051a07fbd7fb6ec665a92c87  http/cnhttpcommon.h
-f77eb8f512b59e680c8c6d2330dcac7dd92dbf33  http/mdns.h
+fca92c3264336bc4db197a6f9a00e9b4c5a6ddb5  http/mdns.h
 fb01e98580f41d5b4d779a7fcfe5b4cc530395d8  Makefile
