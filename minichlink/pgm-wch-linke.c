@@ -684,6 +684,10 @@ static int LEConfigureReadProtection( void * d, int one_if_yes_protect )
 static int LEExit( void * d )
 {
 	libusb_device_handle * dev = ((struct LinkEProgrammerStruct*)d)->devh;
+	struct InternalState * iss = ((struct LinkEProgrammerStruct*)d)->internal;
+	// Leaving autoexec enabled on V4x7 can hang the next LinkE attach.
+	if( iss && iss->target_chip == &ch32v4x7 )
+		MCF.WriteReg32( d, DMABSTRACTAUTO, 0 );
 	wch_link_command( (libusb_device_handle *)dev, "\x81\x0d\x01\xff", 4, 0, 0, 0);
 	return 0;
 }
