@@ -440,7 +440,7 @@ int ESPFlushLLCommands( void * dev )
 		printf("\n" );
 #endif
 
-		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size+sizeof(eps->commandbuffer.hid.header) );
+		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size);
 
 		if( r < 0 )
 		{
