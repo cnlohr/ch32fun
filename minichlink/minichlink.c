@@ -2359,7 +2359,8 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 			//Ok, we have to do something wacky.
 			if( is_flash )
 			{
-				MCF.ReadBinaryBlob( dev, base, sectorsize, tempblock );
+				ret = MCF.ReadBinaryBlob( dev, base, sectorsize, tempblock );
+				if( ret ) return ret;
 
 				// Permute tempblock
 				int tocopy = end_o_plus_one_in_block - offset_in_block;
