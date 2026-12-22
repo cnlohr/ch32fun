@@ -851,7 +851,7 @@ keep_going:
 
 				if( MCF.ReadBinaryBlob )
 				{
-					if( MCF.ReadBinaryBlob( dev, offset, amount, readbuff ) < 0 )
+					if( MCF.ReadBinaryBlob( dev, offset, amount, readbuff ) )
 					{
 						fprintf( stderr, "Fault reading device\n" );
 						return -12;
