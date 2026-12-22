@@ -20,7 +20,7 @@ ch32fun contains:
   * Supports gdbserver-style-debugging for use with Visual Studio.
   * Supports printf-over-single-wire. (At about 400kBaud)
 3. An extra copy of libgcc so you can use unusual risc-v build chains, located in the `misc/libgcc.a`.
-4. A folder named "ch32fun" containing a single self-contained source file and header file for compling apps for the ch32v003.
+4. A folder named "ch32fun" containing a single self-contained source file and header file for compiling apps for the ch32v003.
 5. On some systems ability to "printf" back through
 6. A demo bootloader.
 
