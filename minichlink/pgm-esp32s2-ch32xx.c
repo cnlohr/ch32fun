@@ -385,22 +385,22 @@ int ESPFlushLLCommands( void * dev )
 		{
 			if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if( (eps->commandplace - FUNPROG_HID_OFFSET) <= 7 )
+				if( (eps->commandplace) <= 7 )
 				{
 					descriptor = 0xaa;
 					buffer_size = 8;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 63 )
+				else if ( (eps->commandplace) <= 63 )
 				{
 					descriptor = 0xab;
 					buffer_size = 64;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
+				else if ( (eps->commandplace) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 127 )
+				else if ( (eps->commandplace) <= 127 )
 				{
 					descriptor = 0xac;
 					buffer_size = 128;
@@ -413,7 +413,7 @@ int ESPFlushLLCommands( void * dev )
 			}
 			else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
+				if ( (eps->commandplace) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
