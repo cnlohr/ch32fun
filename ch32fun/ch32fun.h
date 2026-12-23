@@ -466,15 +466,15 @@ typedef enum {RESET = 0, SET = !RESET} FlagStatus, ITStatus;
 // Enable Global Interrupt
 RV_STATIC_INLINE void __enable_irq()
 {
-	uint32_t result; __ASM volatile( ADD_ARCH_ZICSR "csrr %0," "mstatus": "=r"(result) );
-	result |= 0x88;  __ASM volatile( ADD_ARCH_ZICSR "csrw mstatus, %0" : : "r" (result) );
+	uint32_t result; __ASM volatile( ADD_ARCH_ZICSR "csrr %0," "mstatus": "=r"(result) : : "memory" );
+	result |= 0x88;  __ASM volatile( ADD_ARCH_ZICSR "csrw mstatus, %0" : : "r" (result) : "memory" );
 }
 
 // Disable Global Interrupt
 RV_STATIC_INLINE void __disable_irq()
 {
-	uint32_t result; __ASM volatile( ADD_ARCH_ZICSR "csrr %0," "mstatus": "=r"(result) );
-	result &= ~0x88; __ASM volatile( ADD_ARCH_ZICSR "csrw mstatus, %0" : : "r" (result) );
+	uint32_t result; __ASM volatile( ADD_ARCH_ZICSR "csrr %0," "mstatus": "=r"(result) : : "memory" );
+	result &= ~0x88; __ASM volatile( ADD_ARCH_ZICSR "csrw mstatus, %0" : : "r" (result) : "memory" );
 }
 
 // Is Global Interrupt enabled (1 = yes, 0 = no)
