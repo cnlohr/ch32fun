@@ -997,7 +997,7 @@ keep_going:
 				
 				if( MCF.WriteBinaryBlob )
 				{
-					if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
+					if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x) && iss->current_area == BOOTLOADER_AREA )
 					{
 						if( !StdinIsConsole() ) return -99;
 						fprintf( stderr, "Curent data in BOOTLOADER will be rewritten.\nPress Enter to continue\n");
@@ -2251,7 +2251,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 	uint32_t write_cmd = CR_PAGE_PG;
 	uint32_t page_cmd = (1<<21);
 	int skip_erase = 0;
-	if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
+	if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x) && iss->current_area == BOOTLOADER_AREA )
 	{
 		write_cmd |= (1<<29); // Secret bit for flashing boot area
 		page_cmd |= (1<<29); // Secret bit for flashing boot area
@@ -2661,7 +2661,7 @@ int DefaultErase( void * dev, uint32_t address, uint32_t length, int type )
 	}
 
 	/* Workaround for Ch32H41x differently sized (but very fast) erase */
-	if( type == 1 || iss->target_chip_type == CHIP_CH32H41x )
+	if( type == 1 || (type == 0 && iss->target_chip_type == CHIP_CH32H41x) )
 	{
 		// Whole-chip flash
 		iss->statetag = STTAG( "XXXX" );
@@ -2681,7 +2681,7 @@ int DefaultErase( void * dev, uint32_t address, uint32_t length, int type )
 		// skip (we make sure at the end)
 		int chunk_to_erase = address;
 		int sector_size = iss->sector_size;
-		if( type == 2 ) sector_size = 4096;
+		if( type == 2 ) sector_size = iss->target_chip_type == CHIP_CH32H41x ? 8192 : 4096;
 
 		chunk_to_erase = chunk_to_erase & ~(sector_size-1);
 		while( chunk_to_erase < address + length )
