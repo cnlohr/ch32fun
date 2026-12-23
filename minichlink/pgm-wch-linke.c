@@ -371,7 +371,7 @@ static int LESetupInterface( void * d )
 			MCF.DelayUS( iss, 5000 );
 			wch_link_command( dev, "\x81\x0d\x01\x02", 4, (int*)&transferred, rbuff, 1024 ); // Reply: Ignored, 820d050900300500
 		}
-		char cmd_buf[5] = { 0x81, 0x0c, 0x02, iss->target_chip_type, iss->target_chip->interface_speed };
+		char cmd_buf[5] = { 0x81, 0x0c, 0x02, (iss->target_chip_type == CHIP_CH32X3x5 ? 0x01 : iss->target_chip_type), iss->target_chip->interface_speed };
 		wch_link_command( dev, cmd_buf, 5, 0, 0, 0 ); // Set interface clock to suitable speed
 		return 0;
 	}
@@ -504,7 +504,7 @@ static int LESetupInterface( void * d )
 	MCF.WriteReg32( d, DMCONTROL, 0x80000001 ); // Un-super-halt processor.
 	MCF.WriteReg32( d, DMCONTROL, 0x80000001 );
 	MCF.DelayUS( iss, 10000 ); // Delay to let some chips fully reboot
-	char cmd_buf[5] = { 0x81, 0x0c, 0x02, iss->target_chip_type, iss->target_chip->interface_speed};
+	char cmd_buf[5] = { 0x81, 0x0c, 0x02, (iss->target_chip_type == CHIP_CH32X3x5 ? 0x01 : iss->target_chip_type), iss->target_chip->interface_speed};
 	// if( iss->target_chip_type == CHIP_CH32V10x ) cmd_buf[3] = 0x05; // Why have I added this?!
 	wch_link_command( dev, cmd_buf, 5, 0, 0, 0 ); // Set interface clock to suitable speed
 
@@ -683,6 +683,9 @@ static int LEConfigureReadProtection( void * d, int one_if_yes_protect )
 
 static int LEExit( void * d )
 {
+	struct InternalState * iss = ((struct LinkEProgrammerStruct*)d)->internal;
+	if( iss && iss->target_chip_type == CHIP_CH32X3x5 )
+		return MCF.WriteReg32( d, DMABSTRACTAUTO, 0 );
 	libusb_device_handle * dev = ((struct LinkEProgrammerStruct*)d)->devh;
 	wch_link_command( (libusb_device_handle *)dev, "\x81\x0d\x01\xff", 4, 0, 0, 0);
 	return 0;

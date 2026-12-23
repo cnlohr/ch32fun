@@ -32,6 +32,7 @@ int DefaultReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t r
 int DefaultDelayUS( void * dev, int us );
 void PostSetupConfigureInterface( void * dev );
 int DefaultConfigureReadProtection( void * dev, int one_if_yes_protect );
+int DefaultConfigureNRSTAsGPIO( void * dev, int one_if_yes_gpio );
 void TestFunction(void * v );
 static void readCSR( void * dev, uint32_t csr );
 static int DefaultRebootIntoBootloader( void * dev );
@@ -334,6 +335,7 @@ keep_going:
 				  && iss->target_chip_type != CHIP_CH32V00x
 				  && iss->target_chip_type != CHIP_CH641
 				  && iss->target_chip_type != CHIP_CH643
+				  && iss->target_chip_type != CHIP_CH32X3x5
 				  && iss->target_chip_type != CHIP_CH32X03x ) DefaultRebootIntoBootloader( dev );
 				else if( !MCF.HaltMode || MCF.HaltMode( dev, HALT_MODE_GO_TO_BOOTLOADER ) )
 					goto unimplemented;
@@ -370,7 +372,10 @@ keep_going:
 					break;
 				}
 				if( MCF.ConfigureNRSTAsGPIO )
-					MCF.ConfigureNRSTAsGPIO( dev, 0 );
+				{
+					int ret = MCF.ConfigureNRSTAsGPIO( dev, 0 );
+					if( ret && iss->target_chip_type == CHIP_CH32X3x5 ) return ret;
+				}
 				else
 					goto unimplemented;
 				break;
@@ -387,7 +392,10 @@ keep_going:
 					break;
 				}
 				if( MCF.ConfigureNRSTAsGPIO )
-					MCF.ConfigureNRSTAsGPIO( dev, 1 );
+				{
+					int ret = MCF.ConfigureNRSTAsGPIO( dev, 1 );
+					if( ret && iss->target_chip_type == CHIP_CH32X3x5 ) return ret;
+				}
 				else
 					goto unimplemented;
 				break;
@@ -984,11 +992,13 @@ keep_going:
 				
 				if( MCF.HaltMode && is_flash )
 				{
+					int halt_result;
 					if( offset == 0x1ffff000 || iss->current_area == BOOTLOADER_AREA ) // The same thing for v003, maybe remove redundant condition?
 					{
-						MCF.HaltMode( dev, HALT_MODE_HALT_BUT_NO_RESET ); // do not reset if writing bootloader, even if it is considered flash memory
+						halt_result = MCF.HaltMode( dev, HALT_MODE_HALT_BUT_NO_RESET ); // do not reset if writing bootloader, even if it is considered flash memory
 					}
-					else MCF.HaltMode( dev, HALT_MODE_HALT_AND_RESET );
+					else halt_result = MCF.HaltMode( dev, HALT_MODE_HALT_AND_RESET );
+					if( halt_result && iss->target_chip_type == CHIP_CH32X3x5 ) return halt_result;
 				}
 				else if( MCF.HaltMode )
 				{
@@ -1227,7 +1237,8 @@ static int DefaultWaitForFlash( void * dev )
 	do
 	{
 		rw = 0;
-		MCF.ReadWord( dev, (intptr_t)&FLASH->STATR, &rw ); // FLASH_STATR => 0x4002200C
+		int ret = MCF.ReadWord( dev, (intptr_t)&FLASH->STATR, &rw );
+		if( ret && ((struct ProgrammerStructBase*)dev)->internal->target_chip_type == CHIP_CH32X3x5 ) return ret;
 		if( timeout++ > 1000 )
 		{
 			fprintf( stderr, "Warning: Flash timed out. STATR = %08x\n", rw );
@@ -1562,7 +1573,13 @@ static int DefaultDetermineChipType( void * dev )
 			uint32_t masked_id = sevenf_id & 0xfff00000;
 			uint32_t masked_id2 = sevenf_id & 0xfff00f00;
 
-			if( masked_id == 0x3b00000 )
+			if( (sevenf_id >> 16) >= 0x3150 && (sevenf_id >> 16) <= 0x3153 )
+			{
+				iss->target_chip = (sevenf_id >> 16) == ch32x305.model_id ? &ch32x305 : &ch32x315;
+				flash_size_address = 0; // Fixed 480 KiB; early silicon has no valid ESIG capacity.
+				chip_id_address = 0x1ffff704;
+			}
+			else if( masked_id == 0x3b00000 )
 			{
 				iss->target_chip = &ch32m030;
 				iss->target_chip_id = sevenf_id;
@@ -1751,6 +1768,8 @@ chip_identified:
 			iss->ram_base = iss->target_chip->ram_base;
 			iss->ram_size = iss->target_chip->ram_size;
 			iss->sector_size = iss->target_chip->sector_size;
+			if( iss->target_chip_type == CHIP_CH32X3x5 )
+				MCF.ConfigureNRSTAsGPIO = DefaultConfigureNRSTAsGPIO;
 			iss->nr_registers_for_debug = 32; // Maybe add a core type variable to RiscVChip_s?
 			if( iss->target_chip_type == CHIP_CH32V00x || 
 				iss->target_chip_type == CHIP_CH32V003 ||  
@@ -2041,7 +2060,8 @@ static int DefaultWriteWord( void * dev, uint32_t address_to_write, uint32_t dat
 				0x4200c254 : 0x42000001  );
 
 			MCF.WriteReg32( dev, DMPROGBUF4,
-				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x  || iss->target_chip_type == CHIP_CH32H41x) ?
+				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x ||
+				 iss->target_chip_type == CHIP_CH32H41x || iss->target_chip_type == CHIP_CH32X3x5) ?
 				0xfc758809 : 0xfc758805 );
 
 			MCF.WriteReg32( dev, DMPROGBUF5, 0x90029002 );
@@ -2096,6 +2116,98 @@ static int DefaultWriteWord( void * dev, uint32_t address_to_write, uint32_t dat
 	return ret;
 }
 
+// X3x5 erases 4 KiB sectors and programs 256-byte pages.
+static int X3x5WriteFlash( void * dev, struct InternalState * iss, uint32_t address,
+	uint32_t length, const uint8_t * data )
+{
+	enum {
+		sector_size = 4096,
+		page_size = 256,
+		clock_mask = 0x06000000,
+		flash_locks = 0x8080,
+		system_erase = 1U << 30,
+		system_program = 1U << 29,
+		page_start = 1U << 21,
+	};
+	const struct RiscVChip_s * chip = iss->target_chip;
+	const uint32_t flash_end = chip->flash_offset + chip->flash_size;
+	const uint32_t boot_end = chip->bootloader_offset + chip->bootloader_size;
+	const int boot = address >= chip->bootloader_offset && address < boot_end;
+	const int application = address >= chip->flash_offset && address < flash_end;
+	if( (!boot && !application) || length > (boot ? boot_end : flash_end) - address )
+	{
+		fprintf( stderr, "Write exceeds application or system flash bounds.\n" );
+		return -9;
+	}
+
+	const uintptr_t ctlr = (uintptr_t)&FLASH->CTLR;
+	uint32_t control;
+	uint32_t state;
+	if( MCF.ReadWord( dev, (uintptr_t)&FLASH->STATR, &state ) || (state & 0x83) ||
+		MCF.ReadWord( dev, (uintptr_t)&FLASH->CTLR, &control ) ||
+		MCF.ReadWord( dev, (uintptr_t)&FLASH->OBR, &state ) || (state & 2) )
+	{
+		fprintf( stderr, "Flash is busy, read protected, or in enhanced read mode.\n" );
+		return -9;
+	}
+
+	const uint32_t idle = control & clock_mask;
+	const uint32_t erase = idle | CR_PER_Set | (boot ? system_erase : 0);
+	const uint32_t program = idle | CR_PAGE_PG | (boot ? system_program : 0);
+	uint8_t sector[sector_size];
+	uint8_t verify[sector_size];
+	int ret = InternalUnlockFlash( dev, iss );
+	while( !ret && length )
+	{
+		const uint32_t base = address & ~(sector_size - 1);
+		const uint32_t offset = address - base;
+		const uint32_t count = length < sector_size - offset ? length : sector_size - offset;
+		if( (offset || count != sector_size) &&
+			(ret = MCF.ReadBinaryBlob( dev, base, sector_size, sector )) )
+			break;
+		memcpy( sector + offset, data, count );
+
+		ret = MCF.WriteWord( dev, (uintptr_t)&FLASH->STATR, 0x30 );
+		if( !ret ) ret = MCF.WriteWord( dev, ctlr, erase );
+		if( !ret ) ret = MCF.WriteWord( dev, (uintptr_t)&FLASH->ADDR, base );
+		if( !ret ) ret = MCF.WriteWord( dev, ctlr, erase | CR_STRT_Set );
+		if( !ret ) ret = MCF.WaitForFlash( dev );
+		if( ret ) break;
+		for( unsigned page = 0; !ret && page < sector_size; page += page_size )
+		{
+			ret = MCF.WriteWord( dev, ctlr, program );
+			for( unsigned offset = page; !ret && offset < page + page_size; offset += 4 )
+			{
+				const uint8_t * word = sector + offset;
+				uint32_t value = (uint32_t)word[0] | ((uint32_t)word[1] << 8) |
+					((uint32_t)word[2] << 16) | ((uint32_t)word[3] << 24);
+				ret = MCF.WriteWord( dev, base + offset, value );
+			}
+			if( !ret )
+				ret = MCF.WriteWord( dev, ctlr, program | page_start );
+			if( !ret )
+				ret = MCF.WaitForFlash( dev );
+		}
+		if( !ret )
+			ret = MCF.WriteWord( dev, ctlr, idle );
+		if( !ret )
+			ret = MCF.ReadBinaryBlob( dev, base, sector_size, verify );
+		if( !ret && memcmp( sector, verify, sector_size ) )
+		{
+			fprintf( stderr, "Flash verification failed at sector %08x.\n", base );
+			ret = -44;
+		}
+		address += count;
+		data += count;
+		length -= count;
+	}
+
+	const int lock_result = MCF.WriteWord( dev, ctlr, idle | flash_locks );
+	iss->flash_unlocked = 0;
+	memset( iss->flash_sector_status, 0, sizeof(iss->flash_sector_status) );
+	return ret ? ret : lock_result;
+}
+
 int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob_size, const uint8_t * blob )
 {
 	// NOTE IF YOU FIX SOMETHING IN THIS FUNCTION PLEASE ALSO UPDATE THE PROGRAMMERS.
@@ -2113,6 +2225,8 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 	int is_flash = IsAddressFlash( address_to_write );
 
 	if( blob_size == 0 ) return 0;
+	if( is_flash && iss->target_chip_type == CHIP_CH32X3x5 )
+		return X3x5WriteFlash( dev, iss, address_to_write, blob_size, blob );
 
 	if( is_flash && !iss->flash_unlocked )
 	{
@@ -3148,6 +3262,46 @@ int DefaultSetEnableBreakpoints( void * dev, int is_enabled, int single_step )
 static int DefaultHaltMode( void * dev, int mode )
 {
 	struct InternalState * iss = (struct InternalState*)(((struct ProgrammerStructBase*)dev)->internal);
+	if( iss->target_chip_type == CHIP_CH32X3x5 )
+	{
+		// A read can leave DATA0 autoexec enabled, including when the
+		// application is resumed or another probe session begins.
+		int ret = MCF.WriteReg32( dev, DMABSTRACTAUTO, 0 );
+		if( ret ) return ret;
+		ret = MCF.WriteReg32( dev, DMABSTRACTCS, 0x700 );
+		if( ret ) return ret;
+		if( mode == HALT_MODE_GO_TO_BOOTLOADER )
+		{
+			fprintf( stderr, "CH32X3x5 does not support this bootloader command.\n" );
+			return -9;
+		}
+		// Request halt again after releasing reset and wait for acknowledgement.
+		int reset = mode == HALT_MODE_HALT_AND_RESET || mode == HALT_MODE_REBOOT;
+		for( int i = 0; mode != HALT_MODE_RESUME && i <= reset; i++ )
+		{
+			if( i ) ret = MCF.WriteReg32( dev, DMCONTROL, 0x80000003 );
+			if( !ret ) ret = MCF.WriteReg32( dev, DMCONTROL, 0x80000001 );
+			uint32_t status = 0;
+			for( unsigned attempt = 0; !ret && attempt < 50; attempt++ )
+			{
+				ret = MCF.ReadReg32( dev, DMSTATUS, &status );
+				if( status & (1U << 9) ) break;
+				DefaultDelayUS( dev, 1000 );
+			}
+			if( ret || !(status & (1U << 9)) ) return ret ? ret : -9;
+		}
+		if( mode == HALT_MODE_RESUME || mode == HALT_MODE_REBOOT )
+		{
+			ret = MCF.WriteReg32( dev, DMCONTROL, 0x40000001 );
+			if( ret ) return ret;
+		}
+		ret = MCF.WriteReg32( dev, DMCONTROL, 0x00000001 );
+		iss->flash_unlocked = 0;
+		iss->clock_set = 0;
+		iss->statetag = STTAG( "XXXX" );
+		iss->processor_in_mode = mode;
+		return ret;
+	}
 	switch ( mode )
 	{
 	case HALT_MODE_HALT_BUT_NO_RESET: // Don't reboot.
@@ -3355,6 +3509,47 @@ int DefaultUnbrick( void * dev )
 
 int DefaultConfigureNRSTAsGPIO( void * dev, int one_if_yes_gpio )
 {
+	struct InternalState * iss = ((struct ProgrammerStructBase*)dev)->internal;
+	if( iss->target_chip_type == CHIP_CH32X3x5 )
+	{
+		uint8_t options[128], verify[128];
+		uint32_t access;
+		int ret = MCF.ReadBinaryBlob( dev, 0x1ffff800, sizeof(options), options );
+		if( ret ) return ret;
+		// Never change read protection or silently replace malformed option bytes.
+		if( options[0] != 0xa5 ) return -9;
+		for( unsigned i = 0; i < 16; i += 2 )
+			if( (options[i] ^ options[i + 1]) != 0xff ) return -9;
+		// Only the first eight halfwords are defined by the X3x5 option layout.
+		for( unsigned i = 16; i < sizeof(options); ++i )
+			if( options[i] != (i & 1 ? 0xe3 : 0x39) ) return -9;
+		const uint8_t user = (options[2] & ~8U) | (one_if_yes_gpio ? 8 : 0);
+		if( user == options[2] ) return 0;
+		options[2] = user;
+		options[3] = (uint8_t)~user;
+		if( MCF.ReadWord( dev, 0x40022000, &access ) || (access & 0x80) ) return -9;
+		ret = InternalUnlockFlash( dev, iss );
+		if( !ret ) ret = MCF.WriteWord( dev, 0x4002200c, 0x30 );
+		if( !ret ) ret = MCF.WriteWord( dev, 0x40022010, 0x220 );
+		if( !ret ) ret = MCF.WriteWord( dev, 0x40022010, 0x260 );
+		if( !ret ) ret = MCF.WaitForFlash( dev );
+		if( !ret ) ret = MCF.WriteWord( dev, 0x40022010, 0x210 );
+		for( unsigned i = 0; !ret && i < 16; i += 2 )
+		{
+			ret = MCF.WriteHalfWord( dev, 0x1ffff800 + i,
+				(uint16_t)options[i] | ((uint16_t)options[i + 1] << 8) );
+			if( !ret ) ret = MCF.WaitForFlash( dev );
+		}
+		const int lock_result = MCF.WriteWord( dev, 0x40022010, 0x8080 );
+		iss->flash_unlocked = 0;
+		if( ret || lock_result ) return ret ? ret : lock_result;
+		ret = MCF.ReadBinaryBlob( dev, 0x1ffff800, sizeof(verify), verify );
+		if( ret ) return ret;
+		if( memcmp( options, verify, sizeof(options) ) ) return -44;
+		printf( "X3x5 PD2 reset %s; other option bytes preserved and verified.\n",
+			one_if_yes_gpio ? "disabled" : "enabled" );
+		return 0;
+	}
 	fprintf( stderr, "Error: DefaultConfigureNRSTAsGPIO does not work via the programmer here.  Please see the demo \"optionbytes\"\n" );
 	return -5;
 }

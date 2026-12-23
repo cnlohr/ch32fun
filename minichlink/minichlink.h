@@ -140,6 +140,7 @@ enum RiscVChip {
 	CHIP_CH32M030 = 0x8e,
 	CHIP_CH32H41x = 0xc6,
 	CHIP_CH32V205 = 0xce,
+	CHIP_CH32X3x5 = 0x315,
 	
 };
 
