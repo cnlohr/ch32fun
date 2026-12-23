@@ -563,6 +563,30 @@ void LLE_IRQHandler() {
 }
 
 void iSLERDevInit(uint8_t TxPower) {
+#if (defined(CH570_CH572) || defined(CH591_CH592)) && MCU_PACKAGE == 2
+	// AUTO uses two delays per turnaround. The odd words have no reliable
+	// power-on values, and a debugger reset can preserve earlier settings.
+#ifdef CH591_CH592
+	LL->LL5  = 140;      // scanner RX to TX
+	LL->LL7  = 118;
+	LL->LL9  = 140;      // scanner TX to RX
+	LL->LL11 = 110;
+	LL->LL13 = 140;      // advertiser TX to RX
+	LL->LL15 = 110;
+	LL->LL17 = 140;      // advertiser RX to TX
+	LL->LL19 = 118;
+#else
+	LL->LL5  = 100;
+	LL->LL7  = 110;
+	LL->LL9  = 100;
+	LL->LL11 = 100;
+	LL->LL13 = 100;
+	LL->LL15 = 100;
+	LL->LL17 = 100;
+	LL->LL19 = 110;
+#endif
+#endif
+
 #ifdef CH571_CH573
 	// Flipped from blob nomenclature so LLE_BUF is RX on all chips
 	DMA->DMA4 = (uint32_t)LLE_BUF2;
