@@ -1047,11 +1047,12 @@ int CH5xxWriteBinaryBlob(void * dev, uint32_t address_to_write, uint32_t blob_si
 	fprintf(stderr, "spad = %d, epad = %d, blob_size = %d\n", spad, epad, blob_size);
 #endif
 
-	if (iss->target_chip_type == CHIP_CH570) {
+	if (iss->target_chip_type == CHIP_CH570 && iss->current_area == PROGRAM_AREA) {
 		uint32_t options;
-		MCF.ReadWord(dev, 0x40001058, &options);
-		if ((options&0x800000) || (options&0x200000)) {
-			printf("Flash is write/read protected. You may need to remove protection using 'minichlink -p'\n"); 
+		if (MCF.ReadWord(dev, 0x40001058, &options) || (options & 0xa00000)) {
+			fprintf(stderr, "Cannot confirm writable program flash. Check protection with -i.\n");
+			ret = -1;
+			goto end;
 		}
 	}
 
