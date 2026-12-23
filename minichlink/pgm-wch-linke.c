@@ -158,7 +158,16 @@ static inline libusb_device_handle * wch_link_base_setup( int inhibit_startup, c
 		if( r == 0 && desc.idVendor == 0x1a86 && desc.idProduct == 0x8010 ) {
 			saw_linke = 1;
 			if( usb_device_matches_serial( device, want_serial ) )
+			{
+				if( filter_serial && found )
+				{
+					fprintf( stderr, "Ambiguous WCH-LinkE serial '%s'.\n", want_serial );
+					libusb_free_device_list( list, 1 );
+					libusb_exit( ctx );
+					return NULL;
+				}
 				found = device;
+			}
 		}
 		if( r == 0 && desc.idVendor == 0x1a86 && desc.idProduct == 0x8012) {
 			saw_linke = 1;
