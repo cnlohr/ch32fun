@@ -42,6 +42,7 @@ enum RiscVChip {
 	CHIP_CH641 = 0x49,
 	CHIP_CH32V317 = 0x86,
 	CHIP_CH32M030 = 0x8e,
+	CHIP_CH32V4x7 = 0xa6,
 };
 
 enum MemoryArea {
@@ -447,6 +448,12 @@ static int DetermineChipTypeAndSectorInfo( struct SWIOState * iss, uint8_t * rep
 				iss->target_chip_type = CHIP_CH564;
 				iss->sectorsize = 256;
 				chip_id = 0x564;
+			}
+			else if( masked_id == 0x46700000 ) // CH32V407 and CH32V467 share the 0x467 debug ID prefix.
+			{
+				iss->target_chip_type = CHIP_CH32V4x7;
+				iss->sectorsize = 4096;
+				chip_id = (3 << 12) | 0x467;
 			}
 			else if( masked_id == 0x31700000 )
 			{
@@ -858,7 +865,7 @@ static int WriteWord( struct SWIOState * iss, uint32_t address_to_write, uint32_
 			  0x4200c254 : 0x42000001 );
 
 			MCFWriteReg32( dev, DMPROGBUF4,
-			  (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x ) ?
+			  (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7 ) ?
 			  0xfc758809 : 0xfc758805 );
 
 			MCFWriteReg32( dev, DMPROGBUF5, 0x90029002 );
@@ -964,23 +971,27 @@ static int EraseFlash( struct SWIOState * iss, uint32_t address, uint32_t length
 		// skip (we make sure at the end)
 
 		uint32_t chunk_to_erase = address;
+		const int v4x7 = iss->target_chip_type == CHIP_CH32V4x7;
+		// V4x7 supports sector erase only. Bit 30 selects system flash.
+		uint32_t erase_cmd = v4x7 ? (1UL<<1) : CR_PAGE_ER;
+		if( v4x7 && (address >> 16) == 0x1fff ) erase_cmd |= (1UL<<30);
 
 		while( chunk_to_erase < address + length )
 		{
 			if( WaitForFlash( dev ) ) return -14;
 
 			// Step 4:  set PAGE_ER of FLASH_CTLR(0x40022010)
-			WriteWord( dev, 0x40022010, CR_PAGE_ER ); // Actually FTER //  FLASH->CTLR = 0x40022010
+			WriteWord( dev, 0x40022010, erase_cmd ); // Actually FTER //  FLASH->CTLR = 0x40022010
 
 			// Step 5: Write the first address of the fast erase page to the FLASH_ADDR register.
 			WriteWord( dev, 0x40022014, chunk_to_erase  ); // FLASH->ADDR = 0x40022014
 
 			// Step 6: Set the STAT bit of FLASH_CTLR register to '1' to initiate a fast page erase (64 bytes) action.
-			WriteWord( dev, 0x40022010, CR_STRT_Set|CR_PAGE_ER );  // FLASH->CTLR = 0x40022010
+			WriteWord( dev, 0x40022010, CR_STRT_Set|erase_cmd );  // FLASH->CTLR = 0x40022010
 			if( WaitForFlash( dev ) ) return -15;
 
 			WriteWord( dev, 0x40022010, 0 ); //  FLASH->CTLR = 0x40022010 (Disable any pending ops)
-			chunk_to_erase+=64;
+			chunk_to_erase += v4x7 ? iss->sectorsize : 64;
 		}
 	}
 	return 0;
@@ -993,6 +1004,9 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 	if( DetermineChipTypeAndSectorInfo( iss, NULL ) ) return -9;
 
 	const uint32_t blob_size = len;
+	const int v4x7 = iss->target_chip_type == CHIP_CH32V4x7;
+	const uint32_t page_size = v4x7 ? 256 : iss->sectorsize;
+	const uint32_t program = CR_PAGE_PG | ((v4x7 && (address_to_write >> 16) == 0x1fff) ? (1UL<<29) : 0);
 	uint32_t wp = address_to_write;
 	uint32_t ew = wp + blob_size;
 	int32_t group = -1;
@@ -1042,17 +1056,17 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 		{
 			group = (wp & 0xffffffc0);
 
-			int block_in_sector = (group & ( iss->sectorsize - 1 )) / blob_size;
-			int is_first_block = block_in_sector == 0;
-			int is_last_block = block_in_sector == (iss->sectorsize / blob_size - 1 );
+			int block_in_page = (group & ( page_size - 1 )) / blob_size;
+			int is_first_block = block_in_page == 0;
+			int is_last_block = block_in_page == (page_size / blob_size - 1 );
 
 			if( is_first_block )
 			{
-				if( dev->target_chip_type == CHIP_CH32V20x || dev->target_chip_type == CHIP_CH32V30x )
+				if( dev->target_chip_type == CHIP_CH32V20x || dev->target_chip_type == CHIP_CH32V30x || v4x7 )
 				{
 					// No bufrst on v20x, v30x
 					WaitForFlash( dev );
-					WriteWord( dev, 0x40022010, CR_PAGE_PG ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
+					WriteWord( dev, 0x40022010, program ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
 					//FTPG ==  CR_PAGE_PG   == ((uint32_t)0x00010000)
 				}
 				else
@@ -1089,11 +1103,11 @@ static int WriteBlock( struct SWIOState * iss, uint32_t address_to_write, uint8_
 			}
 
 
-			if( ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x ) )
+			if( ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || v4x7 ) )
 			{
 				if( is_last_block )
 				{
-					WriteWord( dev, 0x40022010, CR_PAGE_PG | (1UL<<21) ); // Page Start
+					WriteWord( dev, 0x40022010, program | (1UL<<21) ); // Page Start
 					if( WaitForFlash( dev ) ) return -13;
 				}
 			}

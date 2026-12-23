@@ -1674,6 +1674,11 @@ int ESPDetermineChipType( void * dev )
 				iss->target_chip = &ch32v317;
 				chip_id_address = 0x1ffff704;
 				break;
+			case ((3 << 12) | 0x467):
+				iss->target_chip = &ch32v4x7;
+				iss->target_chip_id = sevenf_id;
+				flash_size_address = 0; // Use the chip definition instead of ESIG.
+				break;
 			default:
 				iss->target_chip = NULL;
 				break;
