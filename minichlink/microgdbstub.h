@@ -102,6 +102,10 @@ int gdbbufferplace = 0;
 int gdbbufferstate = 0;
 int gdbrunningcsum = 0;
 int gdbqnoackmode = 0;
+#ifdef MICROGDBSTUB_SOCKETS
+static int gdbClientDetached;
+static void MicroGDBStubHandleDisconnect( void * dev );
+#endif
 
 static inline char ToHEXNibble( int i )
 {
@@ -341,9 +345,14 @@ void HandleGDBPacket( void * dev, char * data, int len )
 		RVSendGDBHaltReason( dev );
 		break;
 	case 'D':
+#ifdef MICROGDBSTUB_SOCKETS
+		MicroGDBStubHandleDisconnect( dev );
+		SendReplyFull( "OK" );
+#else
 		// Handle disconnect.
 		RVHandleDisconnect( dev );
 		//SendReplyFull( "OK" );
+#endif
 		break;
 	case 'k':
 		RVHandleKillRequest( dev ); // no reply.
@@ -705,8 +714,11 @@ int serverSocket;
 // Network layer.
 
 
-void MicroGDBStubHandleDisconnect( void * dev )
+static void MicroGDBStubHandleDisconnect( void * dev )
 {
+	// An explicit detach may be followed by EOF, HUP, or server shutdown.
+	if( gdbClientDetached ) return;
+	gdbClientDetached = 1;
 	RVHandleDisconnect( dev );
 }
 
@@ -821,6 +833,7 @@ int MicroGDBPollServer( void * dev )
 			serverSocket = tsocket;
 			listenMode = 2;
 			gdbbufferstate = 0;
+			gdbClientDetached = 0;
 			RVNetConnect( dev );
 			fprintf( stderr, "Connection established to gdbserver backend\n" );	
 			// Established.
@@ -843,7 +856,7 @@ int MicroGDBPollServer( void * dev )
 		}
 	}
 
-	if( listenMode == 2 )
+	if( listenMode == 2 && !gdbClientDetached )
 	{
 		RVNetPoll( dev );
 	}
