@@ -352,6 +352,40 @@ const struct RiscVChip_s ch32v4x7 = {
 	.def_options = 0x40bf5aa5,
 };
 
+const struct RiscVChip_s ch32x305 = {
+	.name_str = "CH32X305",
+	.family_id = CHIP_CH32X3x5,
+	.model_id = 0x3153,
+	.ram_base = 0x20000000,
+	.ram_size = 64*1024,
+	.sector_size = 256,
+	.flash_offset = 0x08000000,
+	.flash_size = 480*1024,
+	.bootloader_offset = 0x1FFF8000,
+	.bootloader_size = 28*1024,
+	.options_offset = 0x1FFFF800,
+	.options_size = 128,
+	.interface_speed = 0x03,
+	.protocol = PROTOCOL_DEFAULT,
+};
+
+const struct RiscVChip_s ch32x315 = {
+	.name_str = "CH32X315",
+	.family_id = CHIP_CH32X3x5,
+	.model_id = 0x3150,
+	.ram_base = 0x20000000,
+	.ram_size = 64*1024,
+	.sector_size = 256,
+	.flash_offset = 0x08000000,
+	.flash_size = 480*1024,
+	.bootloader_offset = 0x1FFF8000,
+	.bootloader_size = 28*1024,
+	.options_offset = 0x1FFFF800,
+	.options_size = 128,
+	.interface_speed = 0x03,
+	.protocol = PROTOCOL_DEFAULT,
+};
+
 const struct RiscVChip_s ch32h415 = {
 	.name_str = "CH32H415",
 	.family_id = CHIP_CH32H41x,
@@ -850,6 +884,8 @@ const struct RiscVChip_s * chip_collection[] = {
 	&ch32v307,
 	&ch32v4x7,
 	&ch32v317,
+	&ch32x305,
+	&ch32x315,
 	&ch32h415,
 	&ch32h416,
 	&ch32h417,
