@@ -839,6 +839,11 @@ int ESPPollTerminal( void * dev, uint8_t * buffer, int maxlen, uint32_t leavefla
 	ESPFlushLLCommands( dev );
 
 	int rlen = eps->replybuffer.header[0];
+	if( eps->transport == TRANSPORT_SERIAL || eps->transport == TRANSPORT_WEBSOCKET )
+	{
+		rlen = eps->replybuffer.header[0]<<8;
+		rlen |= eps->replybuffer.header[1];
+	}
 	if( rlen < 1 ) return -8;
 
 #if 0
