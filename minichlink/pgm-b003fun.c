@@ -997,7 +997,7 @@ static int B003FunBlockWrite( void * dev, uint32_t address_to_write, const uint8
 		{
 			int current_len = (left_to_write > eps->scratchpad_data_size)?eps->scratchpad_data_size:left_to_write;
 			ResetOp( eps );
-			if ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x )
+			if ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7 )
 			{
 				WriteOpArb( eps, write_block_bin_v20x_v30x, sizeof(write_block_bin_v20x_v30x) );
 			}
