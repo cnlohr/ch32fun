@@ -258,6 +258,7 @@ int ISPPrintChipInfo( void * d )
 		case CHIP_CH32V10x:
 		case CHIP_CH32V20x:
 		case CHIP_CH32V30x:
+		case CHIP_CH32V4x7:
 			printf("IWDG - %s\n", (rbuff[8]&1)?"enabled":"disabled");
 			//System reset control under the stop mode
 			printf("STOP_RST - %s\n", (rbuff[8]&2)?"disabled":"enabled");

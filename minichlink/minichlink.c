@@ -364,6 +364,7 @@ keep_going:
 						iss->target_chip_type == CHIP_CH32V20x ||
 						iss->target_chip_type == CHIP_CH32V205 ||
 						iss->target_chip_type == CHIP_CH32V30x ||
+						iss->target_chip_type == CHIP_CH32V4x7 ||
 						iss->target_chip_type == CHIP_CH32H41x )
 				{
 					fprintf( stderr, "Warning. This chip can't use NRST as GPIO.\n" );
@@ -381,6 +382,7 @@ keep_going:
 						iss->target_chip_type == CHIP_CH32V20x ||
 						iss->target_chip_type == CHIP_CH32V205 ||
 						iss->target_chip_type == CHIP_CH32V30x ||
+						iss->target_chip_type == CHIP_CH32V4x7 ||
 						iss->target_chip_type == CHIP_CH32H41x )
 				{
 					fprintf( stderr, "ERROR. This chip can't use NRST as GPIO.\n" );
@@ -997,7 +999,7 @@ keep_going:
 				
 				if( MCF.WriteBinaryBlob )
 				{
-					if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
+					if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7) && iss->current_area == BOOTLOADER_AREA )
 					{
 						if( !StdinIsConsole() ) return -99;
 						fprintf( stderr, "Curent data in BOOTLOADER will be rewritten.\nPress Enter to continue\n");
@@ -2041,7 +2043,7 @@ static int DefaultWriteWord( void * dev, uint32_t address_to_write, uint32_t dat
 				0x4200c254 : 0x42000001  );
 
 			MCF.WriteReg32( dev, DMPROGBUF4,
-				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x  || iss->target_chip_type == CHIP_CH32H41x) ?
+				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7  || iss->target_chip_type == CHIP_CH32H41x) ?
 				0xfc758809 : 0xfc758805 );
 
 			MCF.WriteReg32( dev, DMPROGBUF5, 0x90029002 );
@@ -2251,7 +2253,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 	uint32_t write_cmd = CR_PAGE_PG;
 	uint32_t page_cmd = (1<<21);
 	int skip_erase = 0;
-	if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x) && iss->current_area == BOOTLOADER_AREA )
+	if( (iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7) && iss->current_area == BOOTLOADER_AREA )
 	{
 		write_cmd |= (1<<29); // Secret bit for flashing boot area
 		page_cmd |= (1<<29); // Secret bit for flashing boot area
@@ -2288,7 +2290,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 				{
 					if( !skip_erase && !InternalIsMemoryErased( iss, base ) )
 						MCF.Erase( dev, base, sectorsize, 0 );
-					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x )
+					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32V4x7 && iss->target_chip_type != CHIP_CH32H41x )
 					{
 						// V003, x035, maybe more.
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PAGE_PG ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
@@ -2326,8 +2328,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 					}
 					// On the v2xx, v3xx, you also need to make sure FLASH->STATR & 2 is not set.  This is only an issue when running locally.
 					// Sectors larger than 256 bytes are programmed 256 bytes at a time.
-					if( is_flash && sectorsize > 256 && ( ( j + 1 ) % 64 ) == 0 && ( j + 1 ) < sectorsize / 4 &&
-					    ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) ) // TODO: This doesn't apply to v20x, v30x?
+					if( is_flash && sectorsize > 256 && ( ( j + 1 ) % 64 ) == 0 && ( j + 1 ) < sectorsize / 4 )
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 						if( MCF.WaitForFlash ) MCF.WaitForFlash( dev );
@@ -2339,7 +2340,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 
 				if( is_flash )
 				{
-					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) // TODO: This doesn't apply to v20x, v30x?
+					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7 || iss->target_chip_type == CHIP_CH32H41x ) // TODO: This doesn't apply to v20x, v30x?
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 					}
@@ -2383,7 +2384,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 				{
 					if( !InternalIsMemoryErased( iss, base ) ) MCF.Erase( dev, base, sectorsize, 0 );
 
-					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x )
+					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32V4x7 && iss->target_chip_type != CHIP_CH32H41x )
 					{
 						// V003, x035, maybe more.
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PAGE_PG ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
@@ -2417,8 +2418,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 						}
 						// On the v2xx, v3xx, you also need to make sure FLASH->STATR & 2 is not set.  This is only an issue when running locally.
 						// Sectors larger than 256 bytes are programmed 256 bytes at a time.
-						if( is_flash && sectorsize > 256 && ( ( j + 1 ) % 64 ) == 0 && ( j + 1 ) < sectorsize / 4 &&
-						    ( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x ) )
+						if( is_flash && sectorsize > 256 && ( ( j + 1 ) % 64 ) == 0 && ( j + 1 ) < sectorsize / 4 )
 						{
 							MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 							if( MCF.WaitForFlash ) MCF.WaitForFlash( dev );
@@ -2426,7 +2426,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 						}
 					}
 
-					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x )
+					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32V4x7 || iss->target_chip_type == CHIP_CH32H41x )
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 					}
