@@ -1986,6 +1986,26 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 		eps->commandbuffer.header = eps->commandbuffer.hid.header;
 		eps->replybuffer.header = eps->replybuffer.hid.header;
 		hid_init();
+
+		const char * psn = init_hints->programmer_serial_number;
+		wchar_t * serial_match = 0;
+		int print_serial = 0;
+		if( psn )
+		{
+			if( strcmp( psn, "+" ) == 0 ) // Special code for just showing the serial number.
+			{
+				print_serial = 1;
+			}
+			else
+			{
+				serial_match = alloca( strlen( psn ) * 2 + 2 );
+				int i;
+				for( i = 0; i < strlen( psn ); i++ )
+					serial_match[i] = psn[i];
+				serial_match[i] = 0; 
+			}
+		}
+
 		hid_device * hd = hid_open( 0x303a, 0x4004, L"s2-ch32xx-pgm-v0"); // third parameter is "serial"
 		if( hd )
 		{
@@ -1999,20 +2019,20 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			eps->replybuffersize = 79;
 			eps->programmer_type = PROGRAMMER_TYPE_CH32V003;
 		}
-		else if( !!( hd = hid_open( 0x1209, 0x570f, 0) ) )
+		else if( !!( hd = hid_open( 0x1209, 0x570f, serial_match) ) )
 		{
 			// Actually CH570, but close enough to 003.
 			eps->commandbuffersize = 255;
 			eps->replybuffersize = 255;
 			eps->programmer_type = PROGRAMMER_TYPE_CH570;
 		}
-		else if( !!( hd = hid_open( 0x303a, 0x4004, 0) ) ||
-		         !!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
+		else if( !!( hd = hid_open( 0x303a, 0x4004, serial_match) ) ||
+		         !!( hd = hid_open( 0x1206, 0x5D10, serial_match) ) )
 		{
 			eps->commandbuffersize = 79;
 			eps->replybuffersize = 79;
 		}
-		else if( !!( hd = hid_open( id>>16, id&0xFFFF, 0) ) )
+		else if( !!( hd = hid_open( id>>16, id&0xFFFF, serial_match) ) )
 		{
 			fprintf( stderr, "VID:0x%04x, PID:0x%04x\n", id>>16, id&0xFFFF );
 			eps->commandbuffersize = 79;
@@ -2024,7 +2044,18 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			free( eps );
 			return 0;
 		}
+
 		eps->hd = hd;
+
+		if( print_serial )
+		{
+			wchar_t ser[257];
+			int r = hid_get_serial_number_string( hd, ser, sizeof(ser)/sizeof(ser[0])-1 );
+			if( r == 0 )
+				fprintf( stderr, "Programmer Serial: \"%ls\"\n", ser );
+			else
+				fprintf( stderr, "Could not get programmer serial number.\n" );
+		}
 	}
 	else if( eps->transport == TRANSPORT_WEBSOCKET )
 	{
