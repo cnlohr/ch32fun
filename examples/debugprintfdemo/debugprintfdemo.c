@@ -20,7 +20,8 @@ int main()
 	while( !DebugPrintfBufferFree() );
 
 	// Enable GPIOs
-	RCC->APB2PCENR |= RCC_APB2Periph_GPIOD | RCC_APB2Periph_GPIOC;
+	//RCC->APB2PCENR |= RCC_APB2Periph_GPIOD | RCC_APB2Periph_GPIOC;
+	funGpioInitAll();
 
 	funPinMode( PD0, GPIO_Speed_10MHz | GPIO_CNF_OUT_PP );
 	funPinMode( PC0, GPIO_Speed_10MHz | GPIO_CNF_OUT_PP );

@@ -10,5 +10,8 @@ int CNSSLWrite( cnsslclient c, const void * data, int length );
 int CNSSLRead( cnsslclient c, void * data, int length );
 void CNSSLShutdown(); //Optional
 int CNSSLGetSock(cnsslclient c);
+#if defined(WINDOWS) || defined( WIN32 ) || defined( WIN64 )
+int WinsockInit();
+#endif
 
 #endif

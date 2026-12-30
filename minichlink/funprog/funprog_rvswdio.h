@@ -1176,4 +1176,56 @@ static int PollTerminal( struct SWIOState * iss, uint8_t * buffer, int maxlen, u
 	}
 }
 
+int ReadBinaryBlob( struct SWIOState * iss, uint32_t address_to_read_from, uint32_t read_size, uint8_t * blob )
+{
+	struct SWIOState * dev = iss;
+
+	uint32_t rpos = address_to_read_from;
+	uint32_t rend = address_to_read_from + read_size;
+#if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
+	int need_align = ((uint32_t)blob)&3;
+#endif
+
+	while( rpos < rend )
+	{
+		int r;
+		int remain = rend - rpos;
+		if( ( rpos & 3 ) == 0 && remain >= 4 )
+		{
+#if defined(FUNPROG_BUFFER_NEED_ALIGN) && FUNPROG_BUFFER_NEED_ALIGN
+			if( need_align )
+			{
+				uint32_t rw;
+				r = ReadWord( dev, rpos, &rw );
+				memcpy( blob, &rw, 4);
+			}
+			else
+#endif
+			{
+				r = ReadWord( dev, rpos, (uint32_t*)blob );
+			}
+			if( r ) return r;
+			blob += 4;
+			rpos += 4;
+		}
+		else
+		{
+			while( (remain > 0) && ((rpos & 3) || (remain < 4)) )
+			{
+				r = ReadByte( dev, rpos, blob );
+				if( r ) return r;
+				blob += 1;
+				rpos += 1;
+				remain -= 1;
+			}
+		}
+	}
+
+	// This breaks at reading last word of the flash due to auto incrementing
+	// Don't know if it matters, leaving it here for clarity, 
+	// if we ever encounter a problem and whant to fix it properly.
+	// int r = WaitForDoneOp( dev );
+	return 0;
+}
+
 #endif

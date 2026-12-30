@@ -348,13 +348,16 @@ void HandleGDBPacket( void * dev, char * data, int len )
 	case 'k':
 		RVHandleKillRequest( dev ); // no reply.
 		break;
-	case 'P': // Set register
+	case 'P': // Set register: P<regno>=<value as bytes in target (little-endian) order>
 	{
 		uint32_t reg, value;
+		uint8_t b[4];
 		if( ReadHex( &data, -1, &reg ) < 0 ) goto err;
-		if( *(data++) != ',' ) goto err;
-		if( ReadHex( &data, -1, &value ) < 0 ) goto err;
-		RVWriteCPURegister( dev, reg, value );
+		if( *(data++) != '=' ) goto err;
+		if( DecodeHexToBytes( data, 8, b, 4 ) < 0 ) goto err;
+		value = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+		if( RVWriteCPURegister( dev, reg, value ) ) goto err;
+		SendReplyFull( "OK" );
 		break;
 	}
 	case 'Z': // set
@@ -388,7 +391,7 @@ void HandleGDBPacket( void * dev, char * data, int len )
 		uint8_t * pl = alloca( length_to_read * 2 );
 		if( RVReadMem( dev, address_to_read, pl, length_to_read ) < 0 )
 			goto err;
-		char * repl = alloca( length_to_read * 2 );
+		char * repl = alloca( length_to_read * 2 + 1 );
 		int i;
 		for( i = 0; i < length_to_read; i++ )
 		{
@@ -549,7 +552,7 @@ void HandleGDBPacket( void * dev, char * data, int len )
 		// Register Read (All regs)
 		int num_regs = RVGetNumRegisters( dev );
 
-		char cts[num_regs*8+1];
+		char cts[(num_regs+1)*8+1];
 		for( i = 0; i < num_regs+1; i++ )
 		{
 			uint32_t regret;

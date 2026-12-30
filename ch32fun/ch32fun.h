@@ -1092,7 +1092,7 @@ static inline void Delay_Tiny( int n ) {
 	asm volatile( "\
 		1: \
 		c.addi %[n], -1\n\
-		c.bnez %[n], 1b" : [n]"+r"(n) );
+		c.bnez %[n], 1b" : [n]"+cr"(n) );
 }
 
 #endif

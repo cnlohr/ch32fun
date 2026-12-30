@@ -1,13 +1,3 @@
-#include <stdint.h>
-#include "hidapi.c"
-#include "minichlink.h"
-#include "ch5xx.h"
-#include "chips.h"
-#include "http/cnsslclient.h"
-#include "http/cnhttpclient.h"
-#include "serial_dev.h"
-#include "terminalhelp.h"
-
 #ifdef _WIN32
 #include <winsock2.h>
 #include <iphlpapi.h>	
@@ -18,6 +8,19 @@
 #include <net/if.h>
 #include <sys/time.h>
 #endif
+
+#include <stdint.h>
+#include "hidapi.c"
+#include "minichlink.h"
+#include "ch5xx.h"
+#include "chips.h"
+#include "http/cnsslclient.h"
+#include "http/cnhttpclient.h"
+#include "serial_dev.h"
+#include "terminalhelp.h"
+
+#include <errno.h>
+#include <signal.h>
 
 #include "http/mdns.h"
 
@@ -296,7 +299,10 @@ int ESPReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_
 			int i;
 			for( i = 0; i < words_this_group; i++ )
 			{
-				if( resp[0] ) return resp[0];
+				if( resp[0] )
+				{
+					return resp[0];
+				}
 				memcpy( blob_2, resp + 1, 4 );
 				resp += 5;
 				blob_2 += 4;
@@ -305,11 +311,51 @@ int ESPReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_
 		}
 		w++;
 	}
-
 	if( read_size > 0 )
 	{
 		r = DefaultReadBinaryBlob( dev, address_to_read_from_2, read_size, blob_2 );
 		if( r )	return r;
+	}
+
+	return 0;
+}
+
+int FunReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t read_size_in, uint8_t * blob )
+{
+	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
+
+	if( eps->dev_version < 0x532 ) return ESPReadBinaryBlob( dev, address_to_read_from, read_size_in, blob );
+	if( read_size_in == 0 )
+	{
+		return 0;
+	}
+
+	int to_read = read_size_in;
+	int pos = 0;
+
+	ESPFlushLLCommands( dev );
+	while( to_read )
+	{
+		uint16_t read_len = (to_read > (eps->replybuffersize - 2))?(eps->replybuffersize - 2):to_read;
+		Write2LE( eps, 0x14fe );
+		Write4LE( eps, address_to_read_from + pos );
+		Write2LE( eps, read_len );
+		eps->replysize = read_len + 1;
+		ESPFlushLLCommands( dev );
+
+		if( eps->replylen < read_len )
+		{
+			return -9;
+		}
+
+		if( eps->replybuffer.data[0] )
+		{
+			return (int8_t)eps->replybuffer.data[0];
+		}
+
+		memcpy( blob+pos, &eps->replybuffer.data[1], read_len );
+		to_read -= read_len;
+		pos += read_len;
 	}
 
 	return 0;
@@ -339,22 +385,22 @@ int ESPFlushLLCommands( void * dev )
 		{
 			if( !(eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if( (eps->commandplace - FUNPROG_HID_OFFSET) <= 7 )
+				if( (eps->commandplace) <= 7 )
 				{
 					descriptor = 0xaa;
 					buffer_size = 8;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 63 )
+				else if ( (eps->commandplace) <= 63 )
 				{
 					descriptor = 0xab;
 					buffer_size = 64;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
+				else if ( (eps->commandplace) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
 				}
-				else if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 127 )
+				else if ( (eps->commandplace) <= 127 )
 				{
 					descriptor = 0xac;
 					buffer_size = 128;
@@ -367,7 +413,7 @@ int ESPFlushLLCommands( void * dev )
 			}
 			else if( (eps->capabilities&(PROGRAMMER_TYPE_SWADGE<<12)) )
 			{
-				if ( (eps->commandplace - FUNPROG_HID_OFFSET) <= 78 )
+				if ( (eps->commandplace) <= 78 )
 				{
 					descriptor = 0xad;
 					buffer_size = 79;
@@ -394,8 +440,7 @@ int ESPFlushLLCommands( void * dev )
 		printf("\n" );
 #endif
 
-		// fprintf( stderr, "Flushing commands: 0x%02x, %d\n", descriptor, eps->commandplace );
-		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size+sizeof(eps->commandbuffer.hid.header) );
+		r = hid_send_feature_report( eps->hd, eps->commandbuffer.hid.header, buffer_size);
 
 		if( r < 0 )
 		{
@@ -794,7 +839,7 @@ int ESPPollTerminal( void * dev, uint8_t * buffer, int maxlen, uint32_t leavefla
 	eps->replysize = eps->replybuffersize;
 	ESPFlushLLCommands( dev );
 
-	int rlen = eps->replybuffer.header[0];
+	int rlen = eps->replylen;
 	if( rlen < 1 ) return -8;
 
 #if 0
@@ -837,7 +882,7 @@ int esp_ch5xx_read_eeprom( void * dev, uint32_t addr, uint8_t* buffer, uint8_t l
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
 
-	if( !(eps->capabilities & HAS_CH5xx_EEPROM) ) return ch5xx_read_eeprom( dev, addr, buffer, len );
+	if( !(eps->capabilities & HAS_CH5xx_EEPROM) || eps->dev_version < 0x532 ) return ch5xx_read_eeprom( dev, addr, buffer, len );
 
 	if( len == 0 )
 	{
@@ -850,7 +895,7 @@ int esp_ch5xx_read_eeprom( void * dev, uint32_t addr, uint8_t* buffer, uint8_t l
 	ESPFlushLLCommands( dev );
 	while( to_read )
 	{
-		uint16_t read_len = (len > (eps->replybuffersize - 2))?(eps->replybuffersize - 2):len;
+		uint16_t read_len = (to_read > (eps->replybuffersize - 2))?(eps->replybuffersize - 2):to_read;
 		Write2LE( eps, 0x23fe );
 		Write4LE( eps, addr + pos );
 		Write2LE( eps, read_len );
@@ -862,11 +907,12 @@ int esp_ch5xx_read_eeprom( void * dev, uint32_t addr, uint8_t* buffer, uint8_t l
 			return -9;
 		}
 
-		if( eps->replybuffer.data[0] ) {
+		if( eps->replybuffer.data[0] )
+		{
 			return (int8_t)eps->replybuffer.data[0];
 		}
 
-		memcpy( buffer, &eps->replybuffer.data[1], read_len );
+		memcpy( buffer+pos, &eps->replybuffer.data[1], read_len );
 		to_read -= read_len;
 		pos += read_len;
 	}
@@ -879,7 +925,7 @@ int esp_ch5xx_read_options_bulk( void * dev, uint32_t addr, uint8_t* buffer, uin
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
 
-	if( !(eps->capabilities & HAS_CH5xx_OPTIONS) ) return ch5xx_read_options_bulk( dev, addr, buffer, len );
+	if( !(eps->capabilities & HAS_CH5xx_OPTIONS) || eps->dev_version < 0x532 ) return ch5xx_read_options_bulk( dev, addr, buffer, len );
 
 	if( len == 0 )
 	{
@@ -892,7 +938,7 @@ int esp_ch5xx_read_options_bulk( void * dev, uint32_t addr, uint8_t* buffer, uin
 	ESPFlushLLCommands( dev );
 	while( to_read )
 	{
-		uint16_t read_len = (len > (eps->replybuffersize - 2))?(eps->replybuffersize - 2):len;
+		uint16_t read_len = (to_read > (eps->replybuffersize - 2))?(eps->replybuffersize - 2):to_read;
 		Write2LE( eps, 0x24fe );
 		Write4LE( eps, addr + pos );
 		Write2LE( eps, read_len );
@@ -904,11 +950,12 @@ int esp_ch5xx_read_options_bulk( void * dev, uint32_t addr, uint8_t* buffer, uin
 			return -9;
 		}
 
-		if( eps->replybuffer.data[0] ) {
+		if( eps->replybuffer.data[0] )
+		{
 			return (int8_t)eps->replybuffer.data[0];
 		}
 
-		memcpy( buffer, &eps->replybuffer.data[1], read_len );
+		memcpy( buffer+pos, &eps->replybuffer.data[1], read_len );
 		to_read -= read_len;
 		pos += read_len;
 	}
@@ -1249,7 +1296,14 @@ int ESPCH5xxReadBinaryBlob( void * dev, uint32_t address_to_read_from, uint32_t 
 		else
 			ret = ch5xx_read_eeprom(dev, address_to_read_from, blob, read_size);
 	} else if (iss->current_area == PROGRAM_AREA || iss->current_area == RAM_AREA || iss->current_area == BOOTLOADER_AREA) {
-		ret = ESPReadBinaryBlob( dev, address_to_read_from, read_size, blob );
+		if( eps->dev_version >= 0x532 )
+		{
+			ret = FunReadBinaryBlob( dev, address_to_read_from, read_size, blob );
+		}
+		else
+		{
+			ret = ESPReadBinaryBlob( dev, address_to_read_from, read_size, blob );
+		}
 	} else {
 		fprintf(stderr, "Unknown memory region. Not reading.\n");
 		ret = -2;
@@ -1954,7 +2008,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			eps->programmer_type = PROGRAMMER_TYPE_CH570;
 		}
 		else if( !!( hd = hid_open( 0x303a, 0x4004, 0) ) ||
-						!!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
+		         !!( hd = hid_open( 0x1206, 0x5D10, 0) ) )
 		{
 			eps->commandbuffersize = 79;
 			eps->replybuffersize = 79;
@@ -1979,6 +2033,9 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 		eps->replybuffer.header = eps->replybuffer.ws.header;
 		char * host;
 		int selected = 0;
+#ifdef _WIN32
+			if( WinsockInit() ) return 0;
+#endif
 		if( !init_hints->address || strlen(init_hints->serial_port) < 3 )
 		{
 			mdns_query_t funprog_q = {.name = "_funprog._tcp.local"};
@@ -2099,10 +2156,11 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			eps->commandbuffersize = 264;
 			eps->replybuffersize = 264;
 			serial_dev_read( eps->serial, &init_byte, 1);
+
 			if( init_byte < 7 ) eps->programmer_type = init_byte;
 			else eps->programmer_type = 0;
-#if !defined(__APPLE__)
-			if( eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32 )
+
+			if( init_hints->serial_port[0] == 'S' && (eps->programmer_type == PROGRAMMER_TYPE_ATMEGA || eps->programmer_type == PROGRAMMER_TYPE_ESP32) )
 			{
 // I couldn't make switching baud rate work reliably (almost at all) on my macos vm.
 // If anyone with macos wants to fix this, please do it.
@@ -2135,7 +2193,6 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 				}
 				serial_dev_flush_rx( eps->serial );
 			}
-#endif
 		}
 		else
 		{
@@ -2182,7 +2239,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	}
 	else if( eps->replylen < 1 || !eps->programmer_type )
 	{
-		fprintf( stderr, "Error. Couldn't determine programmer type/version. %d, %d \nExiting...\n", eps->replylen, eps->programmer_type );
+		fprintf( stderr, "Error. Couldn't determine programmer type/version. \nExiting...\n" );
 		return 0;
 	}
 
@@ -2208,14 +2265,21 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	MCF.WaitForFlash = ESPWaitForFlash;
 	MCF.WaitForDoneOp = ESPWaitForDoneOp;
 	MCF.BlockWrite64 = ESPBlockWrite64;
-	MCF.ReadBinaryBlob = ESPReadBinaryBlob;
+	if( (eps->dev_version >= 0x532) )
+	{
+		MCF.ReadBinaryBlob = FunReadBinaryBlob;
+	}
+	else
+	{
+		MCF.ReadBinaryBlob = ESPReadBinaryBlob;
+	}
 	MCF.ReadAllCPURegisters = ESPReadAllCPURegisters;
 #endif
 
 	if( (eps->dev_version >> 8) > 4 )
 	{
 		eps->commandbuffersize = 264;
-		eps->replybuffersize = 264;
+		eps->replybuffersize = 250;
 		MCF.DetermineChipType = ESPDetermineChipType;
 		// MCF.SetClock = ESPSetClock;
 		MCF.SetClock = CH5xxSetClock; // Temporary fallback to generic function, untill we update the programmer firmware
