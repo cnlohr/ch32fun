@@ -327,10 +327,9 @@ static unsigned HandleCommandBuffer( uint8_t * buffer, unsigned reqlen, uint8_t*
 					if( remain > 2 )
 					{
 						uint16_t len = iptr[0] | (iptr[1]<<8);
-						const char* buf = (const char*)&iptr[2];
 						iptr+=2;
 						if( len <= remain-2 )
-							VendorCommand( buf, len, &retbuffptr, (ret_size-(retbuffptr - ret_buffer)) );
+							VendorCommand( iptr, len, &retbuffptr, (ret_size-(retbuffptr - ret_buffer)) );
 						iptr += len + 2;
 					}
 					break;
