@@ -3621,8 +3621,9 @@ int DetectMemoryArea( void * dev, uint32_t address )
 		return 0;
 	}
 
-	fprintf( stderr, "Something went wrong and we couldn't detect memory region\n" );
-	return -2;
+	fprintf( stderr, "Unknown memory region - treating as default\n" );
+	iss->current_area = DEFAULT_AREA;
+	return 0;
 }
 
 int CheckMemoryLocation( void * dev, enum MemoryArea area, uint32_t address, uint32_t length )
