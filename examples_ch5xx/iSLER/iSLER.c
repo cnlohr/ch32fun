@@ -46,9 +46,10 @@ void incoming_frame_handler() {
 	// The chip stores the incoming frame in LLE_BUF, defined in extralibs/iSLER.h
 	uint8_t *frame = (uint8_t*)LLE_BUF;
 	int rssi = iSLERRSSI();
+	int crcok = iSLERCRCOK(); // May not be implemented on all iSLER platforms.
 
 	// The first two bytes of the frame are metadata with PDU and length
-	printf("RSSI:%d PDU:%d len:%d MAC:", rssi, frame[0], frame[1]);
+	printf("CRCOK:%d RSSI:%d PDU:%d len:%d MAC:", crcok, rssi, frame[0], frame[1]);
 	
 	for(int i = 7; i > 2; i--) {
 		printf("%02x:", frame[i]);
