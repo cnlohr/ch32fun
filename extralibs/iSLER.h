@@ -803,7 +803,6 @@ void iSLERInit(uint8_t TxPower) {
 	NVIC_EnableIRQ(LLE_IRQn);
 }
 
-__HIGH_CODE
 void iSLERStop() {
 	iSLERSetMode(0);
 	if(LL->LL0 & (LL_RX | LL_TX)) {
@@ -812,8 +811,7 @@ void iSLERStop() {
 	}
 }
 
-__HIGH_CODE
-int iSLERRSSI() {
+static inline int iSLERRSSI() {
 #ifdef CH570_CH572
 	uint8_t *tx_buf = (uint8_t*)LLE_BUF;
 	int len = tx_buf[1];
@@ -823,8 +821,7 @@ int iSLERRSSI() {
 #endif
 }
 
-__HIGH_CODE
-int iSLERCRCOK() {
+static inline int iSLERCRCOK() {
 #if defined(CH570_CH572) || defined(CH584_CH585) || defined(CH591_CH592) || defined(CH32V208)
 	uint8_t *tx_buf = (uint8_t*)LLE_BUF;
 	int len = tx_buf[1];
