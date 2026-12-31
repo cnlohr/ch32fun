@@ -448,7 +448,7 @@ uint8_t channel_map[] = {1,2,3,4,5,6,7,8,9,10,12,13,14,15,16,17,18,19,20,21,22,2
 #define PHY_S2 4
 #define PHY_S8 8
 
-void iSLERSetMode(uint16_t mode);
+void iSLERSetMode(uint32_t mode);
 void iSLERStop();
 
 ISLER_BUF_ATTR uint32_t LLE_BUF[0x110];
@@ -647,7 +647,7 @@ void iSLERDevInit(uint8_t TxPower) {
 	NVIC->VTFIDR[3] = 0x14;
 }
 
-void iSLERSetMode(uint16_t mode) {
+void iSLERSetMode(uint32_t mode) {
 #if !defined(CH571_CH573)
 	if(mode) {
 		BB->CTRL_CFG = DEVSETMODE_ON;
