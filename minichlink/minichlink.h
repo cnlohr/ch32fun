@@ -85,6 +85,8 @@ struct MiniChlinkFunctions
 	int (*SetClock)( void * dev, uint32_t clock );
 	int (*EnableDebug)( void * dev, uint8_t disable );
 	int (*ResetInterface)( void * dev );
+
+	int (*BinaryVendorCommand)( void * dev, const uint8_t * command, unsigned len, uint8_t ** obptr, unsigned maxoutlen );
 };
 
 /** If you are writing a driver, the minimal number of functions you can implement are:

@@ -825,6 +825,35 @@ int ESPVendorCommand( void * dev, const char * cmd )
 	return 0;
 }
 
+int ESPBinaryVendorCommand( void * dev, const uint8_t * command, unsigned len, uint8_t ** obptr, unsigned maxoutlen )
+{
+	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
+	ESPFlushLLCommands( dev );
+
+	if( SRemain( dev ) < 4 + len )
+		return -4;
+
+	memset( eps->replybuffer.data, 0, sizeof(eps->replybuffer.data) );
+	Write2LE( dev, 0xeefe );
+	Write2LE( dev, len );
+	memcpy( eps->commandbuffer.data + eps->commandplace, command, len );
+	eps->commandplace += len;
+	ESPFlushLLCommands( dev );
+
+	if( obptr )
+	{
+		if( maxoutlen < eps->replylen )
+			return -5;
+
+		uint8_t * bd = eps->replybuffer.data;
+		memcpy( *obptr, bd, eps->replylen );
+		*obptr += eps->replylen;
+	}
+
+	return eps->replylen;
+}
+
+
 int ESPPollTerminal( void * dev, uint8_t * buffer, int maxlen, uint32_t leaveflagA, int leaveflagB )
 {
 	struct ESP32ProgrammerStruct * eps = (struct ESP32ProgrammerStruct *)dev;
@@ -1998,7 +2027,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 			}
 			else
 			{
-				serial_match = alloca( strlen( psn ) * 2 + 2 );
+				serial_match = alloca( strlen( psn ) * 2 + 4 );
 				int i;
 				for( i = 0; i < strlen( psn ); i++ )
 					serial_match[i] = psn[i];
@@ -2295,6 +2324,7 @@ void * TryInit_ESP32S2CHFUN(const init_hints_t * init_hints)
 	MCF.WaitForFlash = ESPWaitForFlash;
 	MCF.WaitForDoneOp = ESPWaitForDoneOp;
 	MCF.BlockWrite64 = ESPBlockWrite64;
+	MCF.BinaryVendorCommand = ESPBinaryVendorCommand;
 	if( (eps->dev_version >= 0x532) )
 	{
 		MCF.ReadBinaryBlob = FunReadBinaryBlob;
