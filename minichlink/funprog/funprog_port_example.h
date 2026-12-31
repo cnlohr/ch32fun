@@ -31,7 +31,7 @@ static void EnableMCO( int use_apll, int sdm0, int sdm1, int sdm2, int odiv )
 }
 #endif
 
-static void VendorCommand( const char * buffer, unsigned short len )
+static void VendorCommand( const uint8_t * buffer, unsigned len, uint8_t * retbuff, unsigned retlen )
 {
 }
 
