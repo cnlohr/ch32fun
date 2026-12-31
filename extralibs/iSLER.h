@@ -597,6 +597,10 @@ void iSLERDevInit(uint8_t TxPower) {
 	RF->RF10 = 0x480;
 
 #ifdef CH570_CH572
+#if MCU_PACKAGE == 2
+	// CH572 RX filter offset, set before calibration.
+	RF->RF20 = (RF->RF20 & ~(7u << 8)) | (3u << 8);
+#endif
 	BB->BBSTATUS = 0x2020c;
 	BB->BB15 = 0x50;
 	BB->CTRL_TX = (BB->CTRL_TX & 0x1ffffff) | (TxPower | 0x40) << 0x19;
@@ -757,11 +761,26 @@ void iSLERTXTune() {
 void iSLERRXTune() {
 	RF->RF20 &= 0xfffeffff;
 	RF->RF2 |= 0x200000;
+#if defined(CH570_CH572) && MCU_PACKAGE == 2
+	// Pulse the active-low filter reset with the filter clock running.
+	RF->RF3 |= 1u << 4;
+	RF->RF3 &= ~(1u << 4);
+	__asm__ volatile("nop\n\tnop\n\tnop\n\tnop" ::: "memory");
+	RF->RF3 |= 1u << 4;
+#else
 	RF->RF3 = (RF->RF3 & 0xffffffef) | 0x10;
+#endif
 	RF->RF1 |= 0x1000;
 
 	LL->TMR0 = 100;
+#if defined(CH570_CH572) && MCU_PACKAGE == 2
+	// RF39 bit 8 signals completion. Like WCH, sample the trim even
+	// if the 100-count deadline expires before the flag is set.
+	while(LL->TMR0 && !(RF->RXTUNE & (1u << 8))) {}
+	__asm__ volatile("nop\n\tnop\n\tnop\n\tnop" ::: "memory");
+#else
 	while(LL->TMR0 && ((RF->RXTUNE >> 8) & 1));
+#endif
 
 	tuneFilter = RF->RXTUNE & 0x1f;
 	RF->RF20 |= 0x10000;
