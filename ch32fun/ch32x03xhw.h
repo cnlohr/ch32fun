@@ -3984,7 +3984,9 @@ extern "C" {
 /* CFGR register bit mask */
 #define CFGR_WDGTB_MASK    ((uint32_t)0xFFFFFE7F)
 #define CFGR_W_MASK        ((uint32_t)0xFFFFFF80)
+#ifndef __ZEPHYR__
 #define BIT_MASK           ((uint8_t)0x7F)
+#endif
 
 
 /* ch32v00x_adc.h ------------------------------------------------------------*/
